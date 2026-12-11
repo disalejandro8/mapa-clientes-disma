@@ -207,8 +207,9 @@
     <datalist id="listaVendedores"></datalist>
 
     <h2>Resumen por vendedor asignado</h2>
-    <div class="mini">Hacé clic en un vendedor para ver solo sus clientes.</div>
-    <div class="tabla-wrap"><table id="tResumen"><thead><tr><th>Vendedor</th><th class="num">Clientes</th><th class="num">Compra/mes</th><th>Días</th></tr></thead><tbody></tbody></table></div>
+    <div class="mini">Hacé clic en un vendedor para ver solo sus clientes. <b>Compra/mes</b>: lo que compran sus clientes por mes a Disma + Logística + Diguo (promedio 15/08 al 15/11, sin cigarrillos). <b>Disma/mes</b>: venta mensual posible para Disma (proyección).</div>
+    <input id="buscaVendRes" placeholder="🔍 Buscar vendedor" autocomplete="off" style="width:100%;box-sizing:border-box;margin:4px 0;padding:4px 6px;font-size:12px">
+    <div class="tabla-wrap"><table id="tResumen"><thead><tr><th>Vendedor</th><th class="num">Clientes</th><th class="num" title="Compra mensual de sus clientes a Disma + Logística + Diguo (promedio 15/08 al 15/11, sin cigarrillos)">Compra/mes</th><th class="num" title="Venta mensual posible para Disma (columna proyeccion_disma_mes)">Disma/mes</th><th>Días</th></tr></thead><tbody></tbody></table></div>
 
     <h2>Bajar el archivo</h2>
     <div class="fila"><label><input type="radio" name="exp" value="todos" checked> Todos los clientes</label></div>
@@ -1074,14 +1075,15 @@ function resumen() {
   const r = {};
   filas.forEach(f => {
     if (!f.vendedor_asignado) return;
-    const x = r[f.vendedor_asignado] = r[f.vendedor_asignado] || { n: 0, m: 0, d: {} };
-    x.n++; x.m += f._total; (f.dia_visita || '').split('/').filter(Boolean).forEach(d => x.d[d] = (x.d[d] || 0) + 1);
+    const x = r[f.vendedor_asignado] = r[f.vendedor_asignado] || { n: 0, m: 0, p: 0, d: {} };
+    x.n++; x.m += f._total; x.p += num(f.proyeccion_disma_mes); (f.dia_visita || '').split('/').filter(Boolean).forEach(d => x.d[d] = (x.d[d] || 0) + 1);
   });
   const sinAsig = filas.filter(f => !f.vendedor_asignado).length;
   const tb = document.querySelector('#tResumen tbody');
-  tb.innerHTML = Object.entries(r).sort((a, b) => b[1].m - a[1].m).map(([v, x]) =>
-    `<tr class="clic" data-v="${v.replace(/"/g, '&quot;')}"><td>${v}</td><td class="num">${x.n}</td><td class="num">${fmtM(x.m / 3)}</td><td>${DIAS.filter(d => x.d[d]).map(d => d.slice(0, 2) + ' ' + x.d[d]).join(' · ')}</td></tr>`).join('') +
-    `<tr><td class="mini">Sin asignar</td><td class="num mini">${sinAsig}</td><td></td><td></td></tr>`;
+  const q = sinAcento((document.getElementById('buscaVendRes') || {}).value || '').trim();
+  tb.innerHTML = Object.entries(r).filter(([v]) => !q || sinAcento(v).includes(q)).sort((a, b) => b[1].m - a[1].m).map(([v, x]) =>
+    `<tr class="clic" data-v="${v.replace(/"/g, '&quot;')}"><td>${v}</td><td class="num">${x.n}</td><td class="num">${fmtM(x.m / 3)}</td><td class="num">${x.p ? fmtM(x.p) : '—'}</td><td>${DIAS.filter(d => x.d[d]).map(d => d.slice(0, 2) + ' ' + x.d[d]).join(' · ')}</td></tr>`).join('') +
+    (q ? '' : `<tr><td class="mini">Sin asignar</td><td class="num mini">${sinAsig}</td><td></td><td></td><td></td></tr>`);
   tb.querySelectorAll('tr.clic').forEach(tr => tr.onclick = () => {
     document.getElementById('fVendAsig').value = tr.dataset.v; aplicarFiltros(true);
   });
@@ -1187,6 +1189,7 @@ function eventos() {
   pintarCapasVer();
   document.getElementById('verNombresCuad').addEventListener('change', mostrarCuadrantes);
   pintarFiltroDias(); pintarFiltroVend();
+  document.getElementById('buscaVendRes').addEventListener('input', resumen);
   document.getElementById('btnDiasZonaClientes').onclick = () => {
     if (!filas.length) return;
     const cambios = [];
