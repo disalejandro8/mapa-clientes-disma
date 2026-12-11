@@ -75,6 +75,7 @@
   .lista-cuad .it .dias { flex-basis:100%; display:flex; gap:3px; padding-left:14px; }
   .lista-cuad .it .dias span { font-size:10px; line-height:16px; padding:0 5px; border:1px solid #d1d5db; border-radius:8px; cursor:pointer; color:#6b7280; background:#fff; user-select:none; }
   .lista-cuad .it .dias span.on { color:#fff; font-weight:bold; }
+  .lista-cuad .it .dias select.frec { margin-left:auto; font-size:10px; padding:0 2px; height:18px; }
   #coloresDia label { display:flex; align-items:center; gap:2px; font-size:11px; }
   #coloresDia input { width:20px; height:16px; padding:0; border:none; background:none; cursor:pointer; }
   .lista-cuad .it input { flex:1; min-width:0; padding:2px 4px; font-size:12px; }
@@ -89,6 +90,11 @@
 <div id="app">
   <aside>
     <h1>Mapa de clientes · Disma <span style="font-size:11px;color:#6b7280;font-weight:400">v14</span></h1>
+    <div class="proy" style="background:#fff;border:1px solid var(--borde);border-radius:6px;padding:6px 8px;margin:6px 0">
+      <div style="display:flex;gap:4px;align-items:center"><b style="font-size:12px">Proyecto</b><select id="prjSel" style="flex:1;min-width:0" title="Elegí un proyecto para abrirlo"></select></div>
+      <div class="botones" style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap"><button id="prjNuevo" title="Crear un proyecto nuevo (otra zona del país)">+ Nuevo</button><button id="prjRen" title="Cambiar el nombre del proyecto abierto">Renombrar</button><button id="prjDel" class="peligro" title="Borrar otro proyecto (el abierto no se puede borrar)">Borrar</button></div>
+      <div class="mini" id="prjInfo"></div>
+    </div>
     <div class="mini" id="archivoInfo">Sin archivo cargado</div>
     <div class="botones">
       <button id="btnOtroArchivo">Cargar otro archivo</button>
@@ -211,6 +217,7 @@
     <p class="mini">Sirve el CSV que bajaste de BigQuery (<i>base_final_8000</i>) o un archivo que ya bajaste de esta misma página con asignaciones.</p>
     <input type="file" id="archivo" accept=".csv,.xlsx,.xls,.txt">
     <div class="botones" style="margin-top:10px"><button class="prim" id="btnCargar" type="button">Cargar archivo</button></div>
+    <div style="margin-top:12px;border-top:1px solid #e5e7eb;padding-top:8px"><span class="mini">O abrí un proyecto guardado:</span> <select id="prjSel2"></select></div>
     <p class="mini" id="cargaEstado" style="font-weight:600;color:#b91c1c">⚠ Si ves este texto, el navegador NO está ejecutando la página (por eso no pasa nada). Descargá el archivo .html, buscalo en la carpeta Descargas y abrilo con doble clic en Chrome o Edge. No funciona dentro de la vista previa de Claude ni en el visor del celular.</p>
   </div>
 </div>
@@ -226,6 +233,93 @@ const EQUIPO_AUTO = { MAYORISTAS:'Equipo Mayoristas', AUTOSERVICIOS:'Equipo Auto
 const DIAS = ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
 const PALETA = ['#e6194b','#3cb44b','#4363d8','#f58231','#911eb4','#42d4f4','#f032e6','#9a6324','#469990','#800000','#808000','#000075','#bfef45','#fabed4','#dcbeff','#ffd8b1','#aaffc3','#a9a9a9','#ffe119','#008080'];
 const CLAVE_LS = 'disma_mapa_asignaciones_v1';
+/* ---------- proyectos (cada uno con su listado, zonas y asignaciones; se guardan en este navegador) ---------- */
+const PRJ_KEYS = [CLAVE_LS, CLAVE_LS + '_cuad', CLAVE_LS + '_ubic', 'disma_dias_zona', 'disma_frec_zona'];
+const PRJ_ACT = 'disma_proyecto_activo';
+let prjDB = null, prjActivo = null, prjArchivo = null, prjBloqueado = false, prjTimer = null;
+function prjIdb() { return new Promise((ok, mal) => { const r = indexedDB.open('disma_mapa', 1); r.onupgradeneeded = () => r.result.createObjectStore('proyectos', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); }); }
+function prjTx(modo, fn) { return new Promise((ok, mal) => { const t = prjDB.transaction('proyectos', modo); const st = t.objectStore('proyectos'); const r = fn(st); t.oncomplete = () => ok(r && r.result); t.onerror = () => mal(t.error); }); }
+const prjGet = id => prjTx('readonly', st => st.get(id));
+const prjPut = p => prjTx('readwrite', st => st.put(p));
+const prjDel = id => prjTx('readwrite', st => st.delete(id));
+const prjAll = () => prjTx('readonly', st => st.getAll());
+function prjSnapshot() { const o = {}; PRJ_KEYS.forEach(k => { o[k] = localStorage.getItem(k); }); return o; }
+function prjAuto() { if (!prjDB || prjBloqueado) return; clearTimeout(prjTimer); prjTimer = setTimeout(prjGuardarAhora, 1500); }
+async function prjGuardarAhora() {
+  if (!prjDB || !prjActivo || prjBloqueado) return false;
+  try {
+    const p = (await prjGet(prjActivo)) || { id: prjActivo, nombre: 'Proyecto' };
+    p.ls = prjSnapshot(); if (prjArchivo) p.archivo = prjArchivo; p.n = prjArchivo ? prjArchivo.datos.length : (p.n || 0); p.fecha = Date.now();
+    await prjPut(p); prjUI(); return true;
+  } catch (e) { console.error(e); aviso('No se pudo guardar el proyecto en este navegador: ' + e.message, 6000); return false; }
+}
+async function prjUI() {
+  if (!prjDB) return;
+  const lista = (await prjAll()).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true }));
+  const opts = lista.map(p => `<option value="${p.id}" ${p.id === prjActivo ? 'selected' : ''}>${p.nombre.replace(/</g, '&lt;')}${p.n ? ' (' + p.n.toLocaleString('es-AR') + ' cl.)' : ' (sin listado)'}</option>`).join('');
+  ['prjSel', 'prjSel2'].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = opts; });
+  const p = lista.find(x => x.id === prjActivo);
+  const inf = document.getElementById('prjInfo');
+  if (inf && p) inf.textContent = p.fecha ? 'Guardado automático · ' + new Date(p.fecha).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+}
+function prjLimpiarPantalla() {
+  try { capaPuntos && capaPuntos.clearLayers(); } catch (e) {}
+  filas = []; marcadores = []; seleccion = new Set(); historial = []; prjArchivo = null;
+  cuadrantes = []; CAPAS = JSON.parse(JSON.stringify(CAPAS_INICIALES)); capaActiva = CAPAS[0].id; sigCuad = 1;
+  try { mostrarCuadrantes(); listaCuadrantes(); opcionesCapas(); actualizarSeleccion(); resumen(); } catch (e) {}
+}
+async function prjAbrir(id, yaGuardado) {
+  if (!id || id === prjActivo) return;
+  if (!yaGuardado && !(await prjGuardarAhora()) && filas.length) { aviso('No se pudo guardar el proyecto actual; no lo cambio para no perder nada.', 6000); return; }
+  const p = await prjGet(id); if (!p) return;
+  PRJ_KEYS.forEach(k => { const v = p.ls && p.ls[k]; if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); });
+  prjActivo = id; localStorage.setItem(PRJ_ACT, id);
+  prjLimpiarPantalla();
+  if (p.archivo) { nombreArchivo = p.archivo.nombre; iniciar(p.archivo.cab, p.archivo.datos.map(o => Object.assign({}, o))); aviso('Proyecto abierto: ' + p.nombre, 4000); }
+  else { document.getElementById('archivoInfo').textContent = 'Sin archivo cargado'; document.getElementById('carga').style.display = 'flex'; estado('Proyecto "' + p.nombre + '": cargá el listado de clientes.'); }
+  prjUI();
+}
+async function prjNuevo() {
+  const nom = prompt('Nombre del proyecto nuevo (ej. "Córdoba 2027" o "Zona norte"):'); if (!nom || !nom.trim()) return;
+  if (!(await prjGuardarAhora()) && filas.length) { aviso('No se pudo guardar el proyecto actual; no creo el nuevo para no perder nada.', 6000); return; }
+  const p = { id: 'P' + Date.now(), nombre: nom.trim(), fecha: Date.now(), ls: {}, n: 0 };
+  await prjPut(p); await prjAbrir(p.id, true);
+}
+async function prjRenombrar() {
+  const p = await prjGet(prjActivo); if (!p) return;
+  const nom = prompt('Nuevo nombre del proyecto:', p.nombre); if (!nom || !nom.trim()) return;
+  p.nombre = nom.trim(); await prjPut(p); prjUI();
+}
+async function prjBorrar() {
+  const otros = (await prjAll()).filter(x => x.id !== prjActivo).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true }));
+  if (!otros.length) { alert('Solo está el proyecto abierto. Para borrarlo, primero abrí o creá otro.'); return; }
+  const r = prompt('¿Qué proyecto borro? (el abierto no se puede borrar)\n\n' + otros.map((x, i) => `${i + 1}. ${x.nombre}`).join('\n') + '\n\nEscribí el número:');
+  const p = otros[(parseInt(r, 10) || 0) - 1]; if (!p) return;
+  if (!confirm(`¿Borrar el proyecto "${p.nombre}" con sus zonas y asignaciones? No se puede deshacer.`)) return;
+  await prjDel(p.id); prjUI(); aviso('Se borró el proyecto ' + p.nombre);
+}
+async function prjIniciar() {
+  try { prjDB = await prjIdb(); } catch (e) { console.error(e); const inf = document.getElementById('prjInfo'); if (inf) inf.textContent = 'Este navegador no permite guardar proyectos.'; return; }
+  let lista = await prjAll();
+  prjActivo = localStorage.getItem(PRJ_ACT);
+  if (!lista.length) {  // primera vez: lo que ya está armado pasa a ser el primer proyecto
+    const p = { id: 'P' + Date.now(), nombre: 'Proyecto 1 (AMBA)', fecha: Date.now(), ls: prjSnapshot(), n: 0 };
+    await prjPut(p); lista = [p]; prjActivo = p.id; localStorage.setItem(PRJ_ACT, p.id);
+  }
+  if (!lista.some(p => p.id === prjActivo)) { prjActivo = lista[0].id; localStorage.setItem(PRJ_ACT, prjActivo); }
+  const p = lista.find(x => x.id === prjActivo);
+  await prjUI();
+  if (p.archivo && !filas.length) { nombreArchivo = p.archivo.nombre; iniciar(p.archivo.cab, p.archivo.datos.map(o => Object.assign({}, o))); aviso('Proyecto abierto: ' + p.nombre, 4000); }
+  else if (!p.archivo) estado('Proyecto "' + p.nombre + '": cargá el listado una vez y queda guardado en el proyecto.');
+  // si en otra pestaña se abre otro proyecto, esta deja de guardar para no mezclar
+  window.addEventListener('storage', e => {
+    if (e.key === PRJ_ACT && e.newValue && e.newValue !== prjActivo) {
+      prjBloqueado = true;
+      document.getElementById('carga').style.display = 'flex';
+      estado('En otra pestaña se abrió otro proyecto. Esta pestaña dejó de guardar para no mezclar los datos: cerrala o recargala (F5).');
+    }
+  });
+}
 
 let filas = [];          // registros
 let columnas = [];       // columnas originales
@@ -239,6 +333,7 @@ let CAPAS = [
   { id: 'MAYORISTAS', nombre: 'Mayoristas y perfupaña', color: '#dc2626', cats: ['MAYORISTAS', 'PERFUPANA'] },
   { id: 'RESTO', nombre: 'Resto / call center', color: '#16a34a', cats: ['RESTO'] }
 ];
+const CAPAS_INICIALES = JSON.parse(JSON.stringify(CAPAS));
 const COLORES_EXTRA = ['#ea580c', '#9333ea', '#0891b2', '#ca8a04', '#db2777', '#4b5563'];
 let cuadrantes = [];   // { id, capa, nombre, layer, etiqueta }
 let capaActiva = 'AUTOSERVICIOS';
@@ -246,6 +341,7 @@ let sigCuad = 1;
 // colores de los dias (para pintar las zonas por dia de visita); se guardan aparte, no tocan lo armado
 let COLORES_DIA = { 'Lunes': '#dc2626', 'Martes': '#2563eb', 'Miércoles': '#16a34a', 'Jueves': '#f59e0b', 'Viernes': '#9333ea', 'Sábado': '#92400e' };
 try { Object.assign(COLORES_DIA, JSON.parse(localStorage.getItem('disma_colores_dia') || '{}')); } catch (e) {}
+const FRECUENCIAS = ['Semanal', 'Semana Par', 'Semana Impar'];
 const diasDe = c => String(c.dia || '').split('/').filter(d => COLORES_DIA[d]);
 const colorCuad = c => { const d = diasDe(c); return d.length ? COLORES_DIA[d[0]] : capaDe(c.capa).color; };
 const rellenoCuad = c => { const d = diasDe(c); return d.length > 1 ? COLORES_DIA[d[1]] : colorCuad(c); };
@@ -299,7 +395,7 @@ function leerArchivo(file) {
           const aoa = XLSX.utils.sheet_to_json(wb.Sheets['Cuadrantes'], { header: 1, defval: '' });
           const cfgFila = aoa.find(r => r[0] === '_config'); const cfg = cfgFila ? JSON.parse(cfgFila[1]) : {};
           const capasNom = Object.fromEntries((cfg.capas || CAPAS).map(c => [c.nombre, c.id]));
-          const qs = aoa.slice(1).filter(r => r[0] && r[0] !== '_config' && r[4]).map((r, i) => ({ id: 'q' + (i + 1), capa: capasNom[r[0]] || CAPAS[0].id, nombre: String(r[1]), pts: JSON.parse(r[4]), dia: String(r[5] || '') }));
+          const qs = aoa.slice(1).filter(r => r[0] && r[0] !== '_config' && r[4]).map((r, i) => ({ id: 'q' + (i + 1), capa: capasNom[r[0]] || CAPAS[0].id, nombre: String(r[1]), pts: JSON.parse(r[4]), dia: String(r[5] || ''), frec: String(r[6] || 'Semanal') }));
           const n = restaurarCuadrantes({ capas: cfg.capas, activa: cfg.activa, cuadrantes: qs }); guardarCuadrantes();
           if (n) aviso(`Se recuperaron ${n} cuadrantes del archivo`, 6000);
         }
@@ -332,13 +428,14 @@ const coord = v => { let n = num(v); let k = 0; while (Math.abs(n) >= 100 && k++
 const clave = f => (f.sistema || '') + '|' + (f.id_interno || f.codigo_cliente || f._i);
 
 function iniciar(cab, datos) {
+  prjArchivo = { nombre: nombreArchivo, cab: cab.slice(), datos: datos.map(o => Object.assign({}, o)) };
   const norm = c => String(c).trim().toLowerCase();
   if (cab.some(c => c !== norm(c))) { datos = datos.map(f => Object.fromEntries(Object.entries(f).map(([k, v]) => [norm(k), v]))); cab = cab.map(norm); }
   if (!datos.length || !('latitud' in datos[0]) || !('categoria' in datos[0])) {
     document.getElementById('cargaEstado').textContent = 'El archivo no tiene las columnas esperadas (latitud, longitud, categoria…). Columnas encontradas: ' + cab.slice(0, 8).join(', ') + '… Usá el CSV de base_final_8000.';
     return;
   }
-  columnas = cab.filter(c => !['equipo', 'vendedor_asignado', 'dia_visita', 'cuadrante', 'dia_zona', 'ubicacion_corregida'].includes(c));
+  columnas = cab.filter(c => !['equipo', 'vendedor_asignado', 'dia_visita', 'cuadrante', 'dia_zona', 'frecuencia_zona', 'ubicacion_corregida'].includes(c));
   let ubic = {}; try { ubic = JSON.parse(localStorage.getItem(CLAVE_LS + '_ubic') || '{}'); } catch (e) {}
   let guardado = {};
   try { guardado = JSON.parse(localStorage.getItem(CLAVE_LS) || '{}'); } catch (e) {}
@@ -355,7 +452,7 @@ function iniciar(cab, datos) {
     f.equipo = f.equipo || ''; f.vendedor_asignado = f.vendedor_asignado || ''; f.dia_visita = f.dia_visita || '';
     f.ubicacion_corregida = f.ubicacion_corregida || '';
     if (!f.ubicacion_corregida && ubic[f._k]) { [f._lat, f._lng] = ubic[f._k]; f.latitud = f._lat; f.longitud = f._lng; f.ubicacion_corregida = 'SI'; }
-    f._ok = f._lat < -33 && f._lat > -36 && f._lng < -57.5 && f._lng > -60.5;
+    f._ok = f._lat < -21.5 && f._lat > -55.5 && f._lng < -53.5 && f._lng > -73.7;  // toda Argentina
     f._rev = calcularRevisar(f);
     return f;
   });
@@ -367,6 +464,7 @@ function iniciar(cab, datos) {
   if (!cuadrantes.length) { try { restaurarCuadrantes(JSON.parse(localStorage.getItem(CLAVE_LS + '_cuad') || 'null')); } catch (e) {} }
   cambiarCapa(capaActiva);
   if (recuperados) aviso(`Se recuperaron ${recuperados} asignaciones guardadas en este navegador.`, 6000);
+  prjGuardarAhora();
 }
 
 /* ---------- ubicaciones dudosas ---------- */
@@ -378,8 +476,11 @@ function calcularRevisar(f) {
   return false;
 }
 function guardarUbic() {
-  const g = {}; filas.forEach(f => { if (f.ubicacion_corregida === 'SI') g[f._k] = [f._lat, f._lng]; });
+  if (prjBloqueado) return;
+  let g = {}; try { g = JSON.parse(localStorage.getItem(CLAVE_LS + '_ubic') || '{}') || {}; } catch (e) { g = {}; }
+  filas.forEach(f => { delete g[f._k]; if (f.ubicacion_corregida === 'SI') g[f._k] = [f._lat, f._lng]; });
   try { localStorage.setItem(CLAVE_LS + '_ubic', JSON.stringify(g)); } catch (e) {}
+  prjAuto();
 }
 function corregirUbicacion(f) {
   mapa.closePopup();
@@ -420,7 +521,7 @@ function cuadVisibles() { const solo = document.getElementById('capaSolo').check
 function mostrarCuadrantes() {
   if (!capaCuadrantes) return;
   capaCuadrantes.clearLayers(); capaEtiquetas.clearLayers();
-  cuadVisibles().forEach(c => { c.layer.setStyle(estiloCuad(c)); capaCuadrantes.addLayer(c.layer); c.etiqueta.setContent(c.nombre).setLatLng(centroDe(c.layer)); if (verNombresCuad()) capaEtiquetas.addLayer(c.etiqueta); });
+  cuadVisibles().forEach(c => { c.layer.setStyle(estiloCuad(c)); capaCuadrantes.addLayer(c.layer); c.etiqueta.setContent(c.nombre + (c.frec && c.frec !== 'Semanal' ? ' · ' + c.frec : '')).setLatLng(centroDe(c.layer)); if (verNombresCuad()) capaEtiquetas.addLayer(c.etiqueta); });
 }
 function verNombresCuad() { const el = document.getElementById('verNombresCuad'); return !el || el.checked; }
 function clientesEn(c, soloVisibles) { const an = anilloDe(c.layer); return filas.filter(f => f._ok && (!soloVisibles || f._vis) && puntoEnPoligono(f._lat, f._lng, an)); }
@@ -433,8 +534,9 @@ function listaCuadrantes() {
   mias.forEach(c => {
     const n = clientesEn(c, false).filter(f => !cap.cats || cap.cats.includes(f._cat)).length;
     const it = document.createElement('div'); it.className = 'it';
-    it.innerHTML = `<span class="sw" style="background:${colorCuad(c)}"></span><input value="${c.nombre.replace(/"/g, '&quot;')}" title="Nombre del cuadrante"><span class="n" title="Clientes de la categoría de la capa">${n} cl.</span><button title="Seleccionar los clientes visibles de este cuadrante">Selec.</button><button title="Ir al cuadrante">Ver</button><button class="peligro" title="Borrar este cuadrante">✕</button><div class="dias" title="Días de la zona: tocá uno o varios (frecuencia 2 o 3 por semana)">${DIAS.map(d => `<span data-d="${d}" class="${diasDe(c).includes(d) ? 'on' : ''}" style="${diasDe(c).includes(d) ? 'background:' + COLORES_DIA[d] + ';border-color:' + COLORES_DIA[d] : ''}">${d.slice(0, 2)}</span>`).join('')}</div>`;
+    it.innerHTML = `<span class="sw" style="background:${colorCuad(c)}"></span><input value="${c.nombre.replace(/"/g, '&quot;')}" title="Nombre del cuadrante"><span class="n" title="Clientes de la categoría de la capa">${n} cl.</span><button title="Seleccionar los clientes visibles de este cuadrante">Selec.</button><button title="Ir al cuadrante">Ver</button><button class="peligro" title="Borrar este cuadrante">✕</button><div class="dias" title="Días de la zona: tocá uno o varios (frecuencia 2 o 3 por semana)">${DIAS.map(d => `<span data-d="${d}" class="${diasDe(c).includes(d) ? 'on' : ''}" style="${diasDe(c).includes(d) ? 'background:' + COLORES_DIA[d] + ';border-color:' + COLORES_DIA[d] : ''}">${d.slice(0, 2)}</span>`).join('')}<select class="frec" title="Frecuencia de visita de la zona">${FRECUENCIAS.map(f => `<option ${(c.frec || 'Semanal') === f ? 'selected' : ''}>${f}</option>`).join('')}</select></div>`;
     const [inp] = it.getElementsByTagName('input'); const [bS, bV, bX] = it.getElementsByTagName('button');
+    it.querySelector('select.frec').onchange = e => { c.frec = e.target.value; guardarCuadrantes(); mostrarCuadrantes(); aviso(c.nombre + ' → ' + c.frec); };
     it.querySelectorAll('.dias span').forEach(ch => ch.onclick = () => {
       const ds = new Set(diasDe(c)); ds.has(ch.dataset.d) ? ds.delete(ch.dataset.d) : ds.add(ch.dataset.d);
       c.dia = DIAS.filter(d => ds.has(d)).join('/');
@@ -457,12 +559,12 @@ function buscarCuadrantes() {
   const q = sinAcento(document.getElementById('buscaCuad').value).trim();
   const box = document.getElementById('buscaRes');
   const partes = q.split(/\s+/).filter(Boolean);
-  buscaRes = cuadrantes.filter(c => { const t = sinAcento(c.nombre + ' ' + capaDe(c.capa).nombre + ' ' + (c.dia || '')); return partes.every(p => t.includes(p)); })
+  buscaRes = cuadrantes.filter(c => { const t = sinAcento(c.nombre + ' ' + capaDe(c.capa).nombre + ' ' + (c.dia || '') + ' ' + (c.frec || '')); return partes.every(p => t.includes(p)); })
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true })).slice(0, 40);
   buscaAct = buscaRes.length ? 0 : -1;
   if (!cuadrantes.length) { box.innerHTML = '<div style="cursor:default;color:#6b7280">Todavía no hay cuadrantes</div>'; box.style.display = 'block'; return; }
   if (!buscaRes.length) { box.innerHTML = '<div style="cursor:default;color:#6b7280">No hay cuadrantes con ese nombre</div>'; box.style.display = 'block'; return; }
-  box.innerHTML = buscaRes.map((c, i) => `<div data-i="${i}" class="${i === 0 ? 'act' : ''}"><span class="sw" style="background:${colorCuad(c)}"></span><span>${c.nombre.replace(/</g, '&lt;')}</span><span class="cap">${c.dia ? diasDe(c).map(d => d.slice(0, 2)).join(' ') + ' · ' : ''}${capaDe(c.capa).nombre.replace(/</g, '&lt;')}</span></div>`).join('');
+  box.innerHTML = buscaRes.map((c, i) => `<div data-i="${i}" class="${i === 0 ? 'act' : ''}"><span class="sw" style="background:${colorCuad(c)}"></span><span>${c.nombre.replace(/</g, '&lt;')}</span><span class="cap">${c.dia ? diasDe(c).map(d => d.slice(0, 2)).join(' ') + ' · ' : ''}${c.frec && c.frec !== 'Semanal' ? c.frec + ' · ' : ''}${capaDe(c.capa).nombre.replace(/</g, '&lt;')}</span></div>`).join('');
   box.style.display = 'block';
   box.querySelectorAll('div[data-i]').forEach(d => d.onmousedown = e => { e.preventDefault(); irACuadrante(buscaRes[+d.dataset.i]); });
 }
@@ -505,12 +607,15 @@ function nuevaCapa() {
   cambiarCapa(id);
 }
 function serializarCuadrantes() {
-  return { capas: CAPAS, activa: capaActiva, cuadrantes: cuadrantes.map(c => ({ id: c.id, capa: c.capa, nombre: c.nombre, dia: c.dia || '', pts: anilloDe(c.layer).map(p => [+p[0].toFixed(6), +p[1].toFixed(6)]) })) };
+  return { capas: CAPAS, activa: capaActiva, cuadrantes: cuadrantes.map(c => ({ id: c.id, capa: c.capa, nombre: c.nombre, dia: c.dia || '', frec: c.frec || 'Semanal', pts: anilloDe(c.layer).map(p => [+p[0].toFixed(6), +p[1].toFixed(6)]) })) };
 }
 function guardarCuadrantes() {
+  if (prjBloqueado) return;
   try { localStorage.setItem(CLAVE_LS + '_cuad', JSON.stringify(serializarCuadrantes())); } catch (e) {}
   // copia aparte de los dias de cada zona (por si una pestaña vieja del mapa guarda sin dias)
   try { const bk = JSON.parse(localStorage.getItem('disma_dias_zona') || '{}'); cuadrantes.forEach(c => { if (c.dia) bk[c.id + '|' + c.nombre] = c.dia; else delete bk[c.id + '|' + c.nombre]; }); localStorage.setItem('disma_dias_zona', JSON.stringify(bk)); } catch (e) {}
+  try { const fb = JSON.parse(localStorage.getItem('disma_frec_zona') || '{}'); cuadrantes.forEach(c => { if (c.frec && c.frec !== 'Semanal') fb[c.id + '|' + c.nombre] = c.frec; else delete fb[c.id + '|' + c.nombre]; }); localStorage.setItem('disma_frec_zona', JSON.stringify(fb)); } catch (e) {}
+  prjAuto();
 }
 function restaurarCuadrantes(datos) {
   if (!datos || !datos.cuadrantes) return 0;
@@ -521,7 +626,8 @@ function restaurarCuadrantes(datos) {
   });
   cuadrantes = [];
   let diasBk = {}; try { diasBk = JSON.parse(localStorage.getItem('disma_dias_zona') || '{}'); } catch (e) {}
-  datos.cuadrantes.forEach(q => { if (q.pts && q.pts.length > 2) { const c = agregarCuadrante(q.capa, q.nombre, L.polygon(q.pts, { interactive: false }), q.id); c.dia = q.dia || diasBk[c.id + '|' + c.nombre] || ''; } });
+  let frecBk = {}; try { frecBk = JSON.parse(localStorage.getItem('disma_frec_zona') || '{}'); } catch (e) {}
+  datos.cuadrantes.forEach(q => { if (q.pts && q.pts.length > 2) { const c = agregarCuadrante(q.capa, q.nombre, L.polygon(q.pts, { interactive: false }), q.id); c.dia = q.dia || diasBk[c.id + '|' + c.nombre] || ''; c.frec = q.frec || frecBk[c.id + '|' + c.nombre] || 'Semanal'; } });
   sigCuad = cuadrantes.length + 1;
   capaActiva = CAPAS.some(c => c.id === datos.activa) ? datos.activa : CAPAS[0].id;
   opcionesCapas(); mostrarCuadrantes(); listaCuadrantes();
@@ -539,6 +645,11 @@ function diaZonaDeCliente(f) {
   const ds = new Set();
   cuadrantes.forEach(c => { const cap = capaDe(c.capa); if ((!cap.cats || cap.cats.includes(f._cat)) && puntoEnPoligono(f._lat, f._lng, anilloDe(c.layer))) diasDe(c).forEach(d => ds.add(d)); });
   return DIAS.filter(d => ds.has(d)).join('/');
+}
+function frecZonaDeCliente(f) {
+  if (!f._ok) return '';
+  const r = cuadrantes.filter(c => { const cap = capaDe(c.capa); return (!cap.cats || cap.cats.includes(f._cat)) && puntoEnPoligono(f._lat, f._lng, anilloDe(c.layer)); });
+  return [...new Set(r.map(c => c.frec || 'Semanal'))].join(' / ');
 }
 
 function reseleccionarPorCuadrantes(msg) {
@@ -844,11 +955,13 @@ function deshacer() {
   aviso('Se deshizo la última asignación');
 }
 function guardar() {
+  if (prjBloqueado) return;
   // se mezcla con lo guardado: los clientes que no están en el archivo cargado conservan su asignación
   let g = {}; try { g = JSON.parse(localStorage.getItem(CLAVE_LS) || '{}') || {}; } catch (e) { g = {}; }
   filas.forEach(f => { delete g[f._k]; if (f._k_ant) delete g[f._k_ant]; });
   filas.forEach(f => { if (f.vendedor_asignado || f.dia_visita || f.equipo) g[f._k] = { e: f.equipo, v: f.vendedor_asignado, d: f.dia_visita }; });
   try { localStorage.setItem(CLAVE_LS, JSON.stringify(g)); } catch (e) {}
+  prjAuto();
 }
 function resumen() {
   const r = {};
@@ -871,9 +984,9 @@ function resumen() {
 function filasExport() {
   const solo = document.querySelector('input[name=exp]:checked').value === 'visibles';
   // las columnas de la asignacion van primero, y los clientes asignados arriba (por vendedor y dia)
-  const primeras = ['vendedor_asignado', 'dia_visita', 'equipo', 'cuadrante', 'dia_zona'];
+  const primeras = ['vendedor_asignado', 'dia_visita', 'equipo', 'cuadrante', 'dia_zona', 'frecuencia_zona'];
   const cols = [...primeras, ...columnas.filter(c => !primeras.includes(c)), 'ubicacion_corregida'];
-  filas.forEach(f => { f.cuadrante = cuadranteDeCliente(f); f.dia_zona = diaZonaDeCliente(f); });
+  filas.forEach(f => { f.cuadrante = cuadranteDeCliente(f); f.dia_zona = diaZonaDeCliente(f); f.frecuencia_zona = frecZonaDeCliente(f); });
   const datos = filas.filter(f => !solo || f._vis).sort((a, b) =>
       (a.vendedor_asignado ? 0 : 1) - (b.vendedor_asignado ? 0 : 1)
       || String(a.vendedor_asignado || '').localeCompare(String(b.vendedor_asignado || ''))
@@ -914,10 +1027,10 @@ function bajarXLSX() {
     Object.entries(r).sort().map(([k, x]) => [...k.split('||'), x[0], Math.round(x[1] / 3)]));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(res), 'Resumen');
   const sc = serializarCuadrantes();
-  const hc = [['capa', 'cuadrante', 'clientes_de_la_capa', 'compra_mensual', 'vertices (no modificar)', 'dia']].concat(sc.cuadrantes.map(q => {
+  const hc = [['capa', 'cuadrante', 'clientes_de_la_capa', 'compra_mensual', 'vertices (no modificar)', 'dia', 'frecuencia']].concat(sc.cuadrantes.map(q => {
     const c = cuadrantes.find(x => x.id === q.id), cap = capaDe(q.capa);
     const cl = clientesEn(c, false).filter(f => !cap.cats || cap.cats.includes(f._cat));
-    return [cap.nombre, q.nombre, cl.length, Math.round(cl.reduce((a, f) => a + f._total, 0) / 3), JSON.stringify(q.pts), q.dia || ''];
+    return [cap.nombre, q.nombre, cl.length, Math.round(cl.reduce((a, f) => a + f._total, 0) / 3), JSON.stringify(q.pts), q.dia || '', q.frec || 'Semanal'];
   }));
   hc.push([]); hc.push(['_config', JSON.stringify({ capas: sc.capas, activa: sc.activa })]);
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(hc), 'Cuadrantes');
@@ -1015,6 +1128,14 @@ document.getElementById('btnCargar').addEventListener('click', () => leerArchivo
   if (typeof L === 'undefined') { estado('No se pudo cargar el mapa: esta página necesita internet y abrirse en Chrome/Edge desde el archivo descargado (no en la vista previa).'); return; }
   try { iniciarMapa(); } catch (err) { console.error(err); estado('Error al armar el mapa: ' + err.message); }
   try { eventos(); resumen(); opcionesCapas(); listaCuadrantes(); } catch (err) { console.error(err); estado('Error al preparar la página: ' + err.message); }
+  try {
+    document.getElementById('prjSel').onchange = e => prjAbrir(e.target.value);
+    document.getElementById('prjSel2').onchange = e => prjAbrir(e.target.value);
+    document.getElementById('prjNuevo').onclick = prjNuevo;
+    document.getElementById('prjRen').onclick = prjRenombrar;
+    document.getElementById('prjDel').onclick = prjBorrar;
+    prjIniciar();
+  } catch (err) { console.error(err); }
 })();
 </script>
 </body>
