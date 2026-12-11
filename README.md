@@ -8,7 +8,7 @@ La primera vez Google pide autorizar la app ("Revisar permisos" → Configuraci�
 Herramienta para cortar la base de clientes de Disma por zonas, asignar vendedor, equipo y día de visita, y bajar el resultado a Excel.
 
 ## Cómo se usa
-1. Abrir `index.html` en Chrome o Edge (con internet, para ver las calles).
+1. Abrir `app.html` en Chrome o Edge (con internet, para ver las calles).
 2. Cargar el CSV o Excel de la base, bajado de BigQuery:
    ```sql
    SELECT * FROM `sigma-bigquery.cruce_clientes.base_final_8000` ORDER BY total_comprado DESC
@@ -25,7 +25,7 @@ Las asignaciones y los cuadrantes se guardan en el navegador de cada usuario; pa
 
 ## Publicar con login de Google (Apps Script)
 El mapa se publica como app web de Google Apps Script (cuenta arodriguez@dismitre.com.ar). Pide iniciar sesión con Google y solo deja entrar a las cuentas de la lista `PERMITIDOS` en `apps_script/Codigo.gs`.
-La app lee el `index.html` de este repositorio, así que **cada cambio que se sube a GitHub queda publicado solo** (hasta 10 minutos de demora por la caché).
+La app de Google sirve `index.html`, que es un cargador chico: trae `app.html` (el mapa real) de este repositorio al abrir la página. Así **cada cambio que se sube a GitHub queda publicado al recargar** y no importa el tamaño del mapa (Google guarda en caché hasta 100 KB y el mapa ya pesa más). Los cambios se hacen en `app.html`.
 
 Configuración de la implementación (App web):
 - Ejecutar como: **Usuario que accede a la app web**.
