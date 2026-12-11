@@ -162,10 +162,10 @@
       <span id="filtroDias" class="fdias" title="Tocá uno o varios días: se ven solo esas zonas y sus clientes. Sin ninguno marcado se ve todo."></span></div>
     <div class="fila" style="flex-wrap:wrap;gap:4px;align-items:center">Ver vendedores:
       <span id="filtroVend" class="fdias" title="Tocá uno o varios vendedores: se ven solo sus zonas y sus clientes. Sin ninguno marcado se ve todo." style="max-height:90px;overflow:auto;display:inline-block"></span></div>
-    <div class="botones"><button id="btnDiasZonaClientes" title="A los clientes de cada zona les pone el día y el vendedor de la zona (se puede deshacer)">Pasar día y vendedor de las zonas a sus clientes</button></div>
+    <div class="botones"><button id="btnDeshacer" disabled title="Deshace el último cambio de vendedor o día en los clientes">Deshacer último cambio</button><button id="btnDiasZonaClientes" title="A los clientes de cada zona les pone el día y el vendedor de la zona (se puede deshacer)">Pasar día y vendedor de las zonas a sus clientes</button></div>
     <div class="fila" style="flex-wrap:wrap;gap:6px" id="coloresDia" title="Tocá un color para cambiarlo"></div>
     <div class="busca-cuad"><input id="buscaCuad" placeholder="🔍 Buscar cuadrante o zona (todas las capas)" autocomplete="off"><div class="busca-res" id="buscaRes"></div></div>
-    <div class="mini">Cada cuadrante que dibujes queda en la capa de trabajo, con su color. Ponele nombre (ej. el vendedor o la zona).</div>
+    <div class="mini">Cada zona que dibujes queda en la capa de trabajo. Acá le ponés nombre, días, frecuencia y vendedor: se les asigna a sus clientes.</div>
     <div class="lista-cuad" id="listaCuad"></div>
 
     <h2>Selección</h2>
@@ -183,6 +183,8 @@
       <button id="btnBorrarCuadrantes" class="peligro">Borrar todos los cuadrantes de la capa</button>
     </div>
 
+    <!-- 11/12: la asignacion se hace desde cada zona; esta seccion queda oculta (la usa el codigo) -->
+    <div id="secAsignar" style="display:none">
     <h2>Asignar a los seleccionados</h2>
     <div class="fila" style="display:block">Equipo
       <select id="aEquipo">
@@ -194,14 +196,15 @@
       </select>
       <div class="mini">Automático: mayoristas y perfupaña → Equipo Mayoristas · autoservicios → Equipo Autoservicios · resto → Call center.</div>
     </div>
-    <div class="fila" style="display:block">Vendedor<input type="text" id="aVendedor" list="listaVendedores" placeholder="Ej: 024 Jerez Graciela"><datalist id="listaVendedores"></datalist></div>
+    <div class="fila" style="display:block">Vendedor<input type="text" id="aVendedor" list="listaVendedores" placeholder="Ej: 024 Jerez Graciela"></div>
     <div style="margin-top:4px">Día de visita</div>
     <div class="dias" id="aDias"></div>
     <div class="botones">
       <button class="prim" id="btnAsignar" disabled>Asignar</button>
       <button class="peligro" id="btnQuitarAsig" disabled>Quitar asignación</button>
-      <button id="btnDeshacer" disabled>Deshacer</button>
     </div>
+    </div>
+    <datalist id="listaVendedores"></datalist>
 
     <h2>Resumen por vendedor asignado</h2>
     <div class="mini">Hacé clic en un vendedor para ver solo sus clientes.</div>
