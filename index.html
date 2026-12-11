@@ -507,7 +507,11 @@ function nuevaCapa() {
 function serializarCuadrantes() {
   return { capas: CAPAS, activa: capaActiva, cuadrantes: cuadrantes.map(c => ({ id: c.id, capa: c.capa, nombre: c.nombre, dia: c.dia || '', pts: anilloDe(c.layer).map(p => [+p[0].toFixed(6), +p[1].toFixed(6)]) })) };
 }
-function guardarCuadrantes() { try { localStorage.setItem(CLAVE_LS + '_cuad', JSON.stringify(serializarCuadrantes())); } catch (e) {} }
+function guardarCuadrantes() {
+  try { localStorage.setItem(CLAVE_LS + '_cuad', JSON.stringify(serializarCuadrantes())); } catch (e) {}
+  // copia aparte de los dias de cada zona (por si una pestaña vieja del mapa guarda sin dias)
+  try { const bk = JSON.parse(localStorage.getItem('disma_dias_zona') || '{}'); cuadrantes.forEach(c => { if (c.dia) bk[c.id + '|' + c.nombre] = c.dia; else delete bk[c.id + '|' + c.nombre]; }); localStorage.setItem('disma_dias_zona', JSON.stringify(bk)); } catch (e) {}
+}
 function restaurarCuadrantes(datos) {
   if (!datos || !datos.cuadrantes) return 0;
   if (datos.capas && datos.capas.length) CAPAS = datos.capas;
@@ -516,7 +520,8 @@ function restaurarCuadrantes(datos) {
     if (c.id === 'RESTO') c.cats = ['RESTO'];
   });
   cuadrantes = [];
-  datos.cuadrantes.forEach(q => { if (q.pts && q.pts.length > 2) { const c = agregarCuadrante(q.capa, q.nombre, L.polygon(q.pts, { interactive: false }), q.id); c.dia = q.dia || ''; } });
+  let diasBk = {}; try { diasBk = JSON.parse(localStorage.getItem('disma_dias_zona') || '{}'); } catch (e) {}
+  datos.cuadrantes.forEach(q => { if (q.pts && q.pts.length > 2) { const c = agregarCuadrante(q.capa, q.nombre, L.polygon(q.pts, { interactive: false }), q.id); c.dia = q.dia || diasBk[c.id + '|' + c.nombre] || ''; } });
   sigCuad = cuadrantes.length + 1;
   capaActiva = CAPAS.some(c => c.id === datos.activa) ? datos.activa : CAPAS[0].id;
   opcionesCapas(); mostrarCuadrantes(); listaCuadrantes();
