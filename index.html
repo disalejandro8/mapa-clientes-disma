@@ -75,6 +75,8 @@
   .lista-cuad .it .dias { flex-basis:100%; display:flex; gap:3px; padding-left:14px; }
   .lista-cuad .it .dias span { font-size:10px; line-height:16px; padding:0 5px; border:1px solid #d1d5db; border-radius:8px; cursor:pointer; color:#6b7280; background:#fff; user-select:none; }
   .lista-cuad .it .dias span.on { color:#fff; font-weight:bold; }
+  .fdias span { font-size:11px; line-height:18px; padding:0 6px; border:1px solid #d1d5db; border-radius:9px; cursor:pointer; color:#6b7280; background:#fff; user-select:none; margin-right:2px; }
+  .fdias span.on { color:#fff; font-weight:bold; }
   .lista-cuad .it .dias select.frec { margin-left:auto; font-size:10px; padding:0 2px; height:18px; }
   #coloresDia label { display:flex; align-items:center; gap:2px; font-size:11px; }
   #coloresDia input { width:20px; height:16px; padding:0; border:none; background:none; cursor:pointer; }
@@ -152,8 +154,9 @@
     <div class="fila"><label><input type="checkbox" id="capaFiltra" checked> Al cambiar de capa, mostrar solo su categoría</label></div>
     <div class="fila"><label><input type="checkbox" id="capaSolo" checked> Ver solo los cuadrantes de esta capa</label></div>
     <div class="fila"><label><input type="checkbox" id="verNombresCuad" checked> Mostrar los nombres de los cuadrantes en el mapa</label></div>
-    <div class="fila" style="flex-wrap:wrap;gap:4px;align-items:center">Ver zonas del día:
-      <select id="filtroDiaCuad"><option value="">Todos</option><option>Lunes</option><option>Martes</option><option>Miércoles</option><option>Jueves</option><option>Viernes</option><option>Sábado</option><option value="__sin">Sin día</option></select></div>
+    <div class="fila" style="flex-wrap:wrap;gap:4px;align-items:center">Ver solo el día:
+      <span id="filtroDias" class="fdias" title="Tocá uno o varios días: se ven solo esas zonas y sus clientes. Sin ninguno marcado se ve todo."></span></div>
+    <div class="botones"><button id="btnDiasZonaClientes" title="A los clientes de cada zona con día les pone ese día de visita (se puede deshacer)">Pasar los días de las zonas a sus clientes</button></div>
     <div class="fila" style="flex-wrap:wrap;gap:6px" id="coloresDia" title="Tocá un color para cambiarlo"></div>
     <div class="busca-cuad"><input id="buscaCuad" placeholder="🔍 Buscar cuadrante o zona (todas las capas)" autocomplete="off"><div class="busca-res" id="buscaRes"></div></div>
     <div class="mini">Cada cuadrante que dibujes queda en la capa de trabajo, con su color. Ponele nombre (ej. el vendedor o la zona).</div>
@@ -342,6 +345,33 @@ let sigCuad = 1;
 let COLORES_DIA = { 'Lunes': '#dc2626', 'Martes': '#2563eb', 'Miércoles': '#16a34a', 'Jueves': '#f59e0b', 'Viernes': '#9333ea', 'Sábado': '#92400e' };
 try { Object.assign(COLORES_DIA, JSON.parse(localStorage.getItem('disma_colores_dia') || '{}')); } catch (e) {}
 const FRECUENCIAS = ['Semanal', 'Semana Par', 'Semana Impar'];
+let filtroDias = new Set();   // dias marcados en "Ver solo el dia" ('__sin' = sin dia)
+const pasaDiaZona = c => !filtroDias.size || diasDe(c).some(d => filtroDias.has(d)) || (filtroDias.has('__sin') && !diasDe(c).length);
+const pasaDiaCliente = f => { if (!filtroDias.size) return true; const ds = String(f.dia_visita || '').split('/').filter(Boolean); return ds.some(d => filtroDias.has(d)) || (filtroDias.has('__sin') && !ds.length); };
+function pintarFiltroDias() {
+  const el = document.getElementById('filtroDias'); if (!el) return;
+  el.innerHTML = [...DIAS.map(d => [d, d.slice(0, 2), COLORES_DIA[d]]), ['__sin', 'Sin día', '#6b7280']].map(([v, t, col]) =>
+    `<span data-v="${v}" class="${filtroDias.has(v) ? 'on' : ''}" style="${filtroDias.has(v) ? 'background:' + col + ';border-color:' + col : ''}">${t}</span>`).join('');
+  el.querySelectorAll('span').forEach(sp => sp.onclick = () => {
+    filtroDias.has(sp.dataset.v) ? filtroDias.delete(sp.dataset.v) : filtroDias.add(sp.dataset.v);
+    pintarFiltroDias(); mostrarCuadrantes(); if (filas.length) aplicarFiltros();
+  });
+}
+// al cambiar los dias de una zona, se les asigna ese dia a sus clientes (se puede deshacer)
+function diaZonaAClientes(c, diaAnterior) {
+  const cap = capaDe(c.capa), an = anilloDe(c.layer), cambios = [];
+  filas.forEach((f, i) => {
+    if (!f._ok || (cap.cats && !cap.cats.includes(f._cat)) || !puntoEnPoligono(f._lat, f._lng, an)) return;
+    if (!c.dia && f.dia_visita !== diaAnterior) return;   // al sacar el dia, solo se limpian los que tenian el de la zona
+    if (f.dia_visita === (c.dia || '')) return;
+    cambios.push([i, f.equipo, f.vendedor_asignado, f.dia_visita]); f.dia_visita = c.dia || '';
+  });
+  if (!cambios.length) return 0;
+  historial.push(cambios); if (historial.length > 30) historial.shift();
+  document.getElementById('btnDeshacer').disabled = false;
+  guardar(); refrescarListasAsignacion(); aplicarFiltros(); pintar(); resumen();
+  return cambios.length;
+}
 const diasDe = c => String(c.dia || '').split('/').filter(d => COLORES_DIA[d]);
 const colorCuad = c => { const d = diasDe(c); return d.length ? COLORES_DIA[d[0]] : capaDe(c.capa).color; };
 const rellenoCuad = c => { const d = diasDe(c); return d.length > 1 ? COLORES_DIA[d[1]] : colorCuad(c); };
@@ -517,7 +547,7 @@ function agregarCuadrante(capaId, nombre, layer, id) {
   return c;
 }
 function moverEtiqueta(c) { c.etiqueta.setLatLng(centroDe(c.layer)); }
-function cuadVisibles() { const solo = document.getElementById('capaSolo').checked; const fd = (document.getElementById('filtroDiaCuad') || {}).value || ''; return cuadrantes.filter(c => (!solo || c.capa === capaActiva) && (!fd || (fd === '__sin' ? !diasDe(c).length : diasDe(c).includes(fd)))); }
+function cuadVisibles() { const solo = document.getElementById('capaSolo').checked; return cuadrantes.filter(c => (!solo || c.capa === capaActiva) && pasaDiaZona(c)); }
 function mostrarCuadrantes() {
   if (!capaCuadrantes) return;
   capaCuadrantes.clearLayers(); capaEtiquetas.clearLayers();
@@ -539,9 +569,11 @@ function listaCuadrantes() {
     it.querySelector('select.frec').onchange = e => { c.frec = e.target.value; guardarCuadrantes(); mostrarCuadrantes(); aviso(c.nombre + ' → ' + c.frec); };
     it.querySelectorAll('.dias span').forEach(ch => ch.onclick = () => {
       const ds = new Set(diasDe(c)); ds.has(ch.dataset.d) ? ds.delete(ch.dataset.d) : ds.add(ch.dataset.d);
+      const diaAnt = c.dia || '';
       c.dia = DIAS.filter(d => ds.has(d)).join('/');
+      const nCl = diaZonaAClientes(c, diaAnt);
       const on = ds.has(ch.dataset.d); ch.classList.toggle('on', on); ch.style.background = on ? COLORES_DIA[ch.dataset.d] : ''; ch.style.borderColor = on ? COLORES_DIA[ch.dataset.d] : '';
-      it.querySelector('.sw').style.background = colorCuad(c); mostrarCuadrantes(); guardarCuadrantes(); aviso(c.nombre + (c.dia ? ' → ' + c.dia.replace(/\//g, ', ') : ' sin día'));
+      it.querySelector('.sw').style.background = colorCuad(c); mostrarCuadrantes(); guardarCuadrantes(); aviso(c.nombre + (c.dia ? ' → ' + c.dia.replace(/\//g, ', ') : ' sin día') + (nCl ? ` · ${nCl} clientes con ese día (podés deshacer)` : ''), 5000);
     });
     inp.onchange = () => { c.nombre = inp.value.trim() || c.nombre; c.etiqueta.setContent(c.nombre); guardarCuadrantes(); };
     bS.onclick = () => { const modo = document.querySelector('input[name=modo]:checked').value; const ids = clientesEn(c, true).map(f => f._i);
@@ -572,7 +604,7 @@ function irACuadrante(c) {
   if (!c) return;
   const box = document.getElementById('buscaRes'); box.style.display = 'none';
   document.getElementById('buscaCuad').value = c.nombre;
-  const fdi = document.getElementById('filtroDiaCuad'); if (fdi && fdi.value && !(fdi.value === '__sin' ? !diasDe(c).length : diasDe(c).includes(fdi.value))) fdi.value = '';
+  if (!pasaDiaZona(c)) { filtroDias.clear(); pintarFiltroDias(); if (filas.length) aplicarFiltros(); }
   if (c.capa !== capaActiva) cambiarCapa(c.capa); else mostrarCuadrantes();
   mapa.fitBounds(c.layer.getBounds(), { padding: [40, 40] });
   // resaltar unos segundos
@@ -711,6 +743,7 @@ function pasaFiltros(f) {
   if (as === 'con' && !f.vendedor_asignado) return false;
   const vs = document.getElementById('fVendAsig').value; if (vs && f.vendedor_asignado !== vs) return false;
   const di = document.getElementById('fDia').value; if (di && !f.dia_visita.split('/').includes(di)) return false;
+  if (!pasaDiaCliente(f)) return false;
   const eq = document.getElementById('fEquipo').value; if (eq && f.equipo !== eq) return false;
   const cl = document.getElementById('fClase').value; if (cl && !cl.includes(f.clase_autoservicio || '-')) return false;
   if (document.getElementById('fRevisar').checked && !f._rev) return false;
@@ -1079,7 +1112,17 @@ function eventos() {
   document.getElementById('capaActiva').addEventListener('change', e => cambiarCapa(e.target.value));
   document.getElementById('capaSolo').addEventListener('change', mostrarCuadrantes);
   document.getElementById('verNombresCuad').addEventListener('change', mostrarCuadrantes);
-  document.getElementById('filtroDiaCuad').addEventListener('change', mostrarCuadrantes);
+  pintarFiltroDias();
+  document.getElementById('btnDiasZonaClientes').onclick = () => {
+    if (!filas.length) return;
+    const cambios = [];
+    cuadrantes.filter(c => c.dia).forEach(c => { const cap = capaDe(c.capa), an = anilloDe(c.layer);
+      filas.forEach((f, i) => { if (f._ok && (!cap.cats || cap.cats.includes(f._cat)) && f.dia_visita !== c.dia && puntoEnPoligono(f._lat, f._lng, an)) { cambios.push([i, f.equipo, f.vendedor_asignado, f.dia_visita]); f.dia_visita = c.dia; } }); });
+    if (!cambios.length) { aviso('Los clientes ya tienen el día de su zona.'); return; }
+    historial.push(cambios); if (historial.length > 30) historial.shift(); document.getElementById('btnDeshacer').disabled = false;
+    guardar(); refrescarListasAsignacion(); aplicarFiltros(); pintar(); resumen();
+    aviso(`Se les puso el día de su zona a ${cambios.length} clientes (podés deshacer)`, 6000);
+  };
   const app = document.getElementById('app');
   let pan = {}; try { pan = JSON.parse(localStorage.getItem('disma_paneles') || '{}'); } catch (e) {}
   const aplicarPaneles = () => {
@@ -1093,7 +1136,7 @@ function eventos() {
   aplicarPaneles();
   const cd = document.getElementById('coloresDia');
   cd.innerHTML = DIAS.map(d => `<label><input type="color" data-d="${d}" value="${COLORES_DIA[d]}">${d.slice(0, 3)}</label>`).join('');
-  cd.querySelectorAll('input').forEach(inp => inp.oninput = () => { COLORES_DIA[inp.dataset.d] = inp.value; try { localStorage.setItem('disma_colores_dia', JSON.stringify(COLORES_DIA)); } catch (e) {} mostrarCuadrantes(); listaCuadrantes(); });
+  cd.querySelectorAll('input').forEach(inp => inp.oninput = () => { COLORES_DIA[inp.dataset.d] = inp.value; try { localStorage.setItem('disma_colores_dia', JSON.stringify(COLORES_DIA)); } catch (e) {} mostrarCuadrantes(); listaCuadrantes(); pintarFiltroDias(); });
   const bq = document.getElementById('buscaCuad');
   bq.addEventListener('input', buscarCuadrantes);
   bq.addEventListener('focus', buscarCuadrantes);
