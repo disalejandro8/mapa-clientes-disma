@@ -80,7 +80,7 @@
   .masiva select, .masiva input#masVend { font-size:11px; padding:1px 3px; }
   .masiva input#masVend { flex:1; min-width:80px; }
   .masiva button { font-size:11px; padding:2px 8px; }
-  .masiva #masTexto { width:100%; box-sizing:border-box; margin-top:4px; font-size:12px; padding:3px 6px; }
+  .masiva #masTexto { flex:1; min-width:90px; font-size:12px; }
   .lista-cuad .it input.selz { flex:none; margin:0; }
   .msel { position:relative; flex:1; min-width:0; }
   .msel-caja { display:flex; flex-wrap:wrap; gap:3px; align-items:center; border:1px solid var(--borde); border-radius:4px; padding:3px 4px; background:#fff; cursor:text; min-height:24px; }
@@ -194,7 +194,15 @@
     <div class="mini">Cada zona que dibujes queda en la capa de trabajo. Acá le ponés nombre, días, frecuencia y vendedor: se les asigna a sus clientes.</div>
     <div class="masiva" id="barraMasiva">
       <div class="fila" style="gap:6px;align-items:center"><label><input type="checkbox" id="masTodas"> Marcar todas las de la lista</label><span class="mini" id="masInfo"></span></div>
-      <input id="masTexto" placeholder="Filtrar la lista por nombre de zona o vendedor…" autocomplete="off">
+      <div class="msel" id="msLista" style="margin-top:4px">
+        <div class="msel-caja" id="msListaCaja" title="Elegí uno o varios vendedores, o escribí parte del nombre de una zona y Enter. La lista muestra las zonas que coinciden con cualquiera.">
+          <span id="msListaChips"></span><input id="masTexto" placeholder="Filtrar la lista: vendedores o zonas…" autocomplete="off">
+        </div>
+        <div class="msel-panel" id="msListaPanel">
+          <div class="msel-acc"><a href="#" id="msListaTodos">Quitar filtro</a> · <a href="#" id="msListaCerrar">Cerrar</a></div>
+          <div id="msListaOps"></div>
+        </div>
+      </div>
       <div class="fila m">Día: de <select id="masDe"><option value="">(cualquiera)</option></select> a <select id="masA"><option value="">(sin día)</option></select><button id="masDia">Cambiar</button></div>
       <div class="fila m">Vendedor: <input id="masVend" list="listaVendedores" placeholder="Elegí el vendedor"><button id="masVendBtn">Poner</button></div>
       <div class="fila m">Frecuencia: <select id="masFrec"><option>Semanal</option><option>Semana Par</option><option>Semana Impar</option></select><button id="masFrecBtn">Poner</button></div>
@@ -735,11 +743,52 @@ function mostrarCuadrantes() {
 }
 function verNombresCuad() { const el = document.getElementById('verNombresCuad'); return !el || el.checked; }
 function clientesEn(c, soloVisibles) { const an = anilloDe(c.layer); return filas.filter(f => f._ok && (!soloVisibles || f._vis) && puntoEnPoligono(f._lat, f._lng, an)); }
+// Filtro de la lista de zonas (multi): vendedores marcados (v:clave) y textos libres (t:texto). Coincide con cualquiera.
+let filtroLista = new Set();
+function pasaFiltroLista(c, tz) {
+  const txt = sinAcento(c.nombre + ' ' + (c.vend || '') + ' ' + (c.capa || ''));
+  if (tz && !filtroLista.size) return txt.includes(tz);
+  if (!filtroLista.size) return true;
+  const kv = normVend(c.vend);
+  for (const f of filtroLista) {
+    if (f === 'v:__sin' && !c.vend) return true;
+    if (f.startsWith('v:') && kv && kv === f.slice(2)) return true;
+    if (f.startsWith('t:') && txt.includes(f.slice(2))) return true;
+  }
+  return false;
+}
+function pintarFiltroLista() {
+  const ops = document.getElementById('msListaOps'); if (!ops) return;
+  const q = sinAcento(document.getElementById('masTexto').value).trim();
+  const zs = cuadrantes.filter(c => c.capa === capaActiva || capasVer.has(c.capa));
+  const vs = new Map(); let sin = 0;
+  zs.forEach(c => { const k = normVend(c.vend); if (!k) { sin++; return; } const e = vs.get(k) || { v: c.vend, n: 0 }; e.n++; vs.set(k, e); });
+  let lista = [...vs.entries()].sort((a, b) => a[1].v.localeCompare(b[1].v)).map(([k, e]) => ['v:' + k, e.v, e.n]);
+  if (sin) lista.push(['v:__sin', '(sin vendedor)', sin]);
+  if (q) lista = lista.filter(x => sinAcento(x[1]).includes(q));
+  let html = q ? `<label class="msel-op" data-t="${q.replace(/"/g, '&quot;')}"><b>+ Zonas que contienen “${q.replace(/</g, '&lt;')}”</b> <span class="mini">(Enter)</span></label>` : '';
+  html += lista.map(([k, v, n]) => `<label class="msel-op"><input type="checkbox" data-k="${k}" ${filtroLista.has(k) ? 'checked' : ''}><span class="sw" style="background:${k === 'v:__sin' ? '#9ca3af' : colorVend(v)}"></span>${String(v).replace(/</g, '&lt;')} <span class="mini">· ${n} zonas</span></label>`).join('');
+  ops.innerHTML = html || '<div class="mini" style="padding:6px">Sin vendedores en las zonas de la lista.</div>';
+  ops.querySelectorAll('input[type=checkbox]').forEach(cb => cb.onchange = () => { cb.checked ? filtroLista.add(cb.dataset.k) : filtroLista.delete(cb.dataset.k); chipsFiltroLista(); listaCuadrantes(); });
+  const lt = ops.querySelector('label[data-t]'); if (lt) lt.onclick = e => { e.preventDefault(); agregarTextoLista(); };
+  chipsFiltroLista();
+}
+function agregarTextoLista() {
+  const inp = document.getElementById('masTexto'); const q = sinAcento(inp.value).trim(); if (!q) return;
+  filtroLista.add('t:' + q); inp.value = ''; pintarFiltroLista(); listaCuadrantes();
+}
+function chipsFiltroLista() {
+  const cont = document.getElementById('msListaChips'); if (!cont) return;
+  const nom = {}; cuadrantes.forEach(c => { const k = normVend(c.vend); if (k) nom['v:' + k] = c.vend; }); nom['v:__sin'] = '(sin vendedor)';
+  cont.innerHTML = [...filtroLista].map(k => { const esT = k.startsWith('t:'); const lab = esT ? '“' + k.slice(2) + '”' : String(nom[k] || k.slice(2)).replace(/^[\s\d.-]+/, '');
+    return `<span class="msel-chip" style="background:${esT ? '#475569' : k === 'v:__sin' ? '#6b7280' : colorVend(nom[k] || k)}">${lab.replace(/</g, '&lt;')}<b data-k="${k.replace(/"/g, '&quot;')}" title="Quitar">×</b></span>`; }).join('');
+  cont.querySelectorAll('b').forEach(x => x.onclick = e => { e.stopPropagation(); filtroLista.delete(x.dataset.k); pintarFiltroLista(); listaCuadrantes(); });
+  document.getElementById('masTexto').placeholder = filtroLista.size ? 'Agregar otro…' : 'Filtrar la lista: vendedores o zonas…';
+}
 function listaCuadrantes() {
   const cont = document.getElementById('listaCuad'); if (!cont) return;
   const tz = sinAcento((document.getElementById('masTexto') || {}).value || '').trim();
-  const mias = cuadrantes.filter(c => (c.capa === capaActiva || capasVer.has(c.capa)) && pasaDiaZona(c) && pasaVendZona(c)
-    && (!tz || sinAcento(c.nombre + ' ' + (c.vend || '')).includes(tz)));
+  const mias = cuadrantes.filter(c => (c.capa === capaActiva || capasVer.has(c.capa)) && pasaDiaZona(c) && pasaVendZona(c) && pasaFiltroLista(c, tz));
   zonasLista = mias;
   [...zonasSel].forEach(id => { if (!mias.some(c => c.id === id)) zonasSel.delete(id); });
   actualizarBarraMasiva();
@@ -1316,7 +1365,19 @@ function eventos() {
   document.getElementById('masVendBtn').onclick = () => cambioMasivo('vend');
   document.getElementById('masFrecBtn').onclick = () => cambioMasivo('frec');
   document.getElementById('masTodas').onchange = e => { zonasSel = new Set(e.target.checked ? zonasLista.map(c => c.id) : []); listaCuadrantes(); };
-  let tMas; document.getElementById('masTexto').addEventListener('input', () => { clearTimeout(tMas); tMas = setTimeout(listaCuadrantes, 200); });
+  let tMas; const mlB = document.getElementById('masTexto'), mlP = document.getElementById('msListaPanel');
+  const abrirMl = () => { mlP.classList.add('abierto'); pintarFiltroLista(); };
+  document.getElementById('msListaCaja').onclick = () => { mlB.focus(); abrirMl(); };
+  mlB.addEventListener('focus', abrirMl);
+  mlB.addEventListener('input', () => { abrirMl(); clearTimeout(tMas); tMas = setTimeout(listaCuadrantes, 200); });
+  mlB.addEventListener('keydown', e => { if (e.key === 'Escape') { mlP.classList.remove('abierto'); mlB.blur(); }
+    if (e.key === 'Enter') { e.preventDefault(); const cbs = mlP.querySelectorAll('input[type=checkbox]');
+      if (cbs.length === 1 && !filtroLista.has(cbs[0].dataset.k)) { cbs[0].checked = true; filtroLista.add(cbs[0].dataset.k); mlB.value = ''; pintarFiltroLista(); listaCuadrantes(); }
+      else agregarTextoLista(); }
+    if (e.key === 'Backspace' && !mlB.value && filtroLista.size) { filtroLista.delete([...filtroLista].pop()); pintarFiltroLista(); listaCuadrantes(); } });
+  document.getElementById('msListaTodos').onclick = e => { e.preventDefault(); filtroLista.clear(); mlB.value = ''; pintarFiltroLista(); listaCuadrantes(); };
+  document.getElementById('msListaCerrar').onclick = e => { e.preventDefault(); mlP.classList.remove('abierto'); };
+  document.addEventListener('mousedown', e => { if (!document.getElementById('msLista').contains(e.target)) mlP.classList.remove('abierto'); });
   const msB = document.getElementById('msVendBusca'), msP = document.getElementById('msVendPanel');
   const abrirMs = () => { msP.classList.add('abierto'); };
   document.getElementById('msVendCaja').onclick = () => { msB.focus(); abrirMs(); };
