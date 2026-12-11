@@ -151,8 +151,10 @@
 
     <h2>Capa de trabajo</h2>
     <div class="capa-sel"><select id="capaActiva"></select><button id="btnNuevaCapa" title="Crear otra capa">+ Capa</button></div>
-    <div class="fila"><label><input type="checkbox" id="capaFiltra" checked> Al cambiar de capa, mostrar solo su categoría</label></div>
-    <div class="fila"><label><input type="checkbox" id="capaSolo" checked> Ver solo los cuadrantes de esta capa</label></div>
+    <div class="fila"><label><input type="checkbox" id="capaFiltra" checked> Mostrar solo los clientes de la categoría de las capas que se ven</label></div>
+    <div class="fila" style="flex-wrap:wrap;gap:4px;align-items:center">Ver capas:
+      <span id="capasVer" class="fdias" title="Tocá una o varias capas para verlas juntas. La capa de trabajo (la que dibujás) siempre se ve."></span></div>
+    <input type="checkbox" id="capaSolo" style="display:none">
     <div class="fila"><label><input type="checkbox" id="verNombresCuad" checked> Mostrar los nombres de los cuadrantes en el mapa</label></div>
     <div class="fila" style="flex-wrap:wrap;gap:4px;align-items:center">Ver solo el día:
       <span id="filtroDias" class="fdias" title="Tocá uno o varios días: se ven solo esas zonas y sus clientes. Sin ninguno marcado se ve todo."></span></div>
@@ -547,7 +549,29 @@ function agregarCuadrante(capaId, nombre, layer, id) {
   return c;
 }
 function moverEtiqueta(c) { c.etiqueta.setLatLng(centroDe(c.layer)); }
-function cuadVisibles() { const solo = document.getElementById('capaSolo').checked; return cuadrantes.filter(c => (!solo || c.capa === capaActiva) && pasaDiaZona(c)); }
+let capasVer = new Set();   // capas que se ven ademas de la de trabajo
+try { capasVer = new Set(JSON.parse(localStorage.getItem('disma_capas_ver') || '[]')); } catch (e) {}
+function cuadVisibles() { return cuadrantes.filter(c => (c.capa === capaActiva || capasVer.has(c.capa)) && pasaDiaZona(c)); }
+function capasVisiblesIds() { return CAPAS.filter(c => c.id === capaActiva || capasVer.has(c.id)).map(c => c.id); }
+function pintarCapasVer() {
+  const el = document.getElementById('capasVer'); if (!el) return;
+  el.innerHTML = CAPAS.map(c => { const on = c.id === capaActiva || capasVer.has(c.id);
+    return `<span data-c="${c.id}" class="${on ? 'on' : ''}" style="${on ? 'background:' + c.color + ';border-color:' + c.color : ''}${c.id === capaActiva ? ';outline:2px solid #111' : ''}" title="${c.id === capaActiva ? 'Capa de trabajo' : 'Tocá para ver u ocultar'}">${c.nombre.replace(/</g, '&lt;')}</span>`; }).join('');
+  el.querySelectorAll('span').forEach(sp => sp.onclick = () => {
+    const id = sp.dataset.c; if (id === capaActiva) return;
+    capasVer.has(id) ? capasVer.delete(id) : capasVer.add(id);
+    try { localStorage.setItem('disma_capas_ver', JSON.stringify([...capasVer])); } catch (e) {}
+    pintarCapasVer(); filtrarCategoriasPorCapas(); mostrarCuadrantes();
+  });
+}
+// con "mostrar solo su categoria", se ven los clientes de todas las capas visibles
+function filtrarCategoriasPorCapas() {
+  if (!document.getElementById('capaFiltra').checked || !filas.length) return;
+  const caps = capasVisiblesIds().map(capaDe);
+  if (caps.some(c => !c.cats)) { document.querySelectorAll('#fCategorias input').forEach(i => i.checked = true); }
+  else { const cats = new Set(caps.flatMap(c => c.cats)); document.querySelectorAll('#fCategorias input').forEach(i => i.checked = cats.has(i.value)); }
+  aplicarFiltros();
+}
 function mostrarCuadrantes() {
   if (!capaCuadrantes) return;
   capaCuadrantes.clearLayers(); capaEtiquetas.clearLayers();
@@ -619,14 +643,11 @@ function irACuadrante(c) {
 function opcionesCapas() {
   document.getElementById('capaActiva').innerHTML = CAPAS.map(c => `<option value="${c.id}" ${c.id === capaActiva ? 'selected' : ''}>${c.nombre}</option>`).join('');
   document.getElementById('capaActiva').style.borderLeft = '6px solid ' + capaDe(capaActiva).color;
+  pintarCapasVer();
 }
 function cambiarCapa(id) {
-  capaActiva = id; opcionesCapas();
-  const cap = capaDe(id);
-  if (document.getElementById('capaFiltra').checked && cap.cats && filas.length) {
-    document.querySelectorAll('#fCategorias input').forEach(i => i.checked = cap.cats.includes(i.value));
-    aplicarFiltros();
-  }
+  capaActiva = id; opcionesCapas(); pintarCapasVer();
+  filtrarCategoriasPorCapas();
   mostrarCuadrantes(); listaCuadrantes(); guardarCuadrantes();
 }
 function nuevaCapa() {
@@ -1110,7 +1131,7 @@ function eventos() {
     mostrarCuadrantes(); guardarCuadrantes(); listaCuadrantes(); reseleccionarPorCuadrantes('Se borró ' + ult.nombre);
   };
   document.getElementById('capaActiva').addEventListener('change', e => cambiarCapa(e.target.value));
-  document.getElementById('capaSolo').addEventListener('change', mostrarCuadrantes);
+  pintarCapasVer();
   document.getElementById('verNombresCuad').addEventListener('change', mostrarCuadrantes);
   pintarFiltroDias();
   document.getElementById('btnDiasZonaClientes').onclick = () => {
