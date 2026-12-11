@@ -338,7 +338,7 @@ function iniciar(cab, datos) {
     document.getElementById('cargaEstado').textContent = 'El archivo no tiene las columnas esperadas (latitud, longitud, categoria…). Columnas encontradas: ' + cab.slice(0, 8).join(', ') + '… Usá el CSV de base_final_8000.';
     return;
   }
-  columnas = cab.filter(c => !['equipo', 'vendedor_asignado', 'dia_visita', 'cuadrante', 'ubicacion_corregida'].includes(c));
+  columnas = cab.filter(c => !['equipo', 'vendedor_asignado', 'dia_visita', 'cuadrante', 'dia_zona', 'ubicacion_corregida'].includes(c));
   let ubic = {}; try { ubic = JSON.parse(localStorage.getItem(CLAVE_LS + '_ubic') || '{}'); } catch (e) {}
   let guardado = {};
   try { guardado = JSON.parse(localStorage.getItem(CLAVE_LS) || '{}'); } catch (e) {}
@@ -532,6 +532,13 @@ function cuadranteDeCliente(f) {
   if (!f._ok) return '';
   const r = cuadrantes.filter(c => { const cap = capaDe(c.capa); return (!cap.cats || cap.cats.includes(f._cat)) && puntoEnPoligono(f._lat, f._lng, anilloDe(c.layer)); });
   return r.map(c => c.nombre).join(' / ');
+}
+// dias de la(s) zona(s) donde cae el cliente
+function diaZonaDeCliente(f) {
+  if (!f._ok) return '';
+  const ds = new Set();
+  cuadrantes.forEach(c => { const cap = capaDe(c.capa); if ((!cap.cats || cap.cats.includes(f._cat)) && puntoEnPoligono(f._lat, f._lng, anilloDe(c.layer))) diasDe(c).forEach(d => ds.add(d)); });
+  return DIAS.filter(d => ds.has(d)).join('/');
 }
 
 function reseleccionarPorCuadrantes(msg) {
@@ -864,9 +871,9 @@ function resumen() {
 function filasExport() {
   const solo = document.querySelector('input[name=exp]:checked').value === 'visibles';
   // las columnas de la asignacion van primero, y los clientes asignados arriba (por vendedor y dia)
-  const primeras = ['vendedor_asignado', 'dia_visita', 'equipo', 'cuadrante'];
+  const primeras = ['vendedor_asignado', 'dia_visita', 'equipo', 'cuadrante', 'dia_zona'];
   const cols = [...primeras, ...columnas.filter(c => !primeras.includes(c)), 'ubicacion_corregida'];
-  filas.forEach(f => f.cuadrante = cuadranteDeCliente(f));
+  filas.forEach(f => { f.cuadrante = cuadranteDeCliente(f); f.dia_zona = diaZonaDeCliente(f); });
   const datos = filas.filter(f => !solo || f._vis).sort((a, b) =>
       (a.vendedor_asignado ? 0 : 1) - (b.vendedor_asignado ? 0 : 1)
       || String(a.vendedor_asignado || '').localeCompare(String(b.vendedor_asignado || ''))
