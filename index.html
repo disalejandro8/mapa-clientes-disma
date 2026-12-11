@@ -18,6 +18,15 @@
   aside { overflow-y:auto; background:var(--fondo); border-right:1px solid var(--borde); padding:10px 12px; }
   aside.der { border-right:none; border-left:1px solid var(--borde); }
   #mapa { height:100%; }
+  #app.sin-izq { grid-template-columns: 0 1fr 340px; }
+  #app.sin-der { grid-template-columns: 330px 1fr 0; }
+  #app.sin-izq.sin-der { grid-template-columns: 0 1fr 0; }
+  #app.sin-izq > aside:first-of-type, #app.sin-der > aside.der { padding:0; border:none; overflow:hidden; }
+  .centro { position:relative; min-width:0; }
+  .tog-panel { position:absolute; top:50%; z-index:1000; transform:translateY(-50%); width:18px; height:56px; padding:0; border:1px solid var(--borde); background:#fff; cursor:pointer; font-size:12px; color:#374151; box-shadow:0 1px 4px rgba(0,0,0,.2); }
+  .tog-panel.izq { left:0; border-radius:0 6px 6px 0; }
+  .tog-panel.der { right:0; border-radius:6px 0 0 6px; }
+  .tog-panel:hover { background:#eef4ff; }
   h1 { font-size:15px; margin:2px 0 8px; color:var(--acento); }
   h2 { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--suave); margin:14px 0 6px; border-top:1px solid var(--borde); padding-top:10px; }
   label { cursor:pointer; }
@@ -62,8 +71,10 @@
   .busca-res .sw { width:10px; height:10px; border-radius:2px; flex:none; }
   .busca-res .cap { color:#6b7280; font-size:11px; margin-left:auto; white-space:nowrap; }
   .lista-cuad { margin-top:6px; max-height:190px; overflow:auto; border:1px solid var(--borde); border-radius:4px; }
-  .lista-cuad .it { display:flex; gap:4px; align-items:center; padding:3px 5px; border-bottom:1px solid #eef0f3; }
-  .lista-cuad .it select.dia { font-size:11px; padding:1px 2px; max-width:82px; }
+  .lista-cuad .it { display:flex; flex-wrap:wrap; gap:4px; align-items:center; padding:3px 5px; border-bottom:1px solid #eef0f3; }
+  .lista-cuad .it .dias { flex-basis:100%; display:flex; gap:3px; padding-left:14px; }
+  .lista-cuad .it .dias span { font-size:10px; line-height:16px; padding:0 5px; border:1px solid #d1d5db; border-radius:8px; cursor:pointer; color:#6b7280; background:#fff; user-select:none; }
+  .lista-cuad .it .dias span.on { color:#fff; font-weight:bold; }
   #coloresDia label { display:flex; align-items:center; gap:2px; font-size:11px; }
   #coloresDia input { width:20px; height:16px; padding:0; border:none; background:none; cursor:pointer; }
   .lista-cuad .it input { flex:1; min-width:0; padding:2px 4px; font-size:12px; }
@@ -123,7 +134,9 @@
     <div id="leyenda" style="margin-top:6px"></div>
   </aside>
 
-  <div id="mapa"></div>
+  <div class="centro"><div id="mapa"></div>
+    <button class="tog-panel izq" id="togIzq" title="Ocultar / mostrar el panel izquierdo">◀</button>
+    <button class="tog-panel der" id="togDer" title="Ocultar / mostrar el panel derecho">▶</button></div>
 
   <aside class="der">
     <div class="kpi"><div class="mini">Clientes visibles con los filtros</div><b id="kVisibles">0</b> <span class="mini" id="kVisiblesMonto"></span></div>
@@ -233,7 +246,9 @@ let sigCuad = 1;
 // colores de los dias (para pintar las zonas por dia de visita); se guardan aparte, no tocan lo armado
 let COLORES_DIA = { 'Lunes': '#dc2626', 'Martes': '#2563eb', 'Miércoles': '#16a34a', 'Jueves': '#f59e0b', 'Viernes': '#9333ea', 'Sábado': '#92400e' };
 try { Object.assign(COLORES_DIA, JSON.parse(localStorage.getItem('disma_colores_dia') || '{}')); } catch (e) {}
-const colorCuad = c => (c.dia && COLORES_DIA[c.dia]) || capaDe(c.capa).color;
+const diasDe = c => String(c.dia || '').split('/').filter(d => COLORES_DIA[d]);
+const colorCuad = c => { const d = diasDe(c); return d.length ? COLORES_DIA[d[0]] : capaDe(c.capa).color; };
+const rellenoCuad = c => { const d = diasDe(c); return d.length > 1 ? COLORES_DIA[d[1]] : colorCuad(c); };
 const fmt = n => '$ ' + Math.round(n).toLocaleString('es-AR');
 const fmtM = n => '$ ' + (n / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' M';
 
@@ -390,7 +405,7 @@ function salirEdicion() {
 const capaDe = id => CAPAS.find(c => c.id === id) || CAPAS[0];
 const anilloDe = layer => layer.getLatLngs()[0].map(p => [p.lat, p.lng]);
 const centroDe = layer => layer.getBounds().getCenter();
-function estiloCuad(c) { const col = colorCuad(c); return { color: col, weight: c.capa === capaActiva ? 3 : 2, fillColor: col, fillOpacity: c.capa === capaActiva ? 0.08 : 0.03, dashArray: c.capa === capaActiva ? null : '4 4', interactive: false }; }
+function estiloCuad(c) { const col = colorCuad(c), multi = diasDe(c).length > 1; return { color: col, weight: c.capa === capaActiva ? (multi ? 4 : 3) : 2, fillColor: rellenoCuad(c), fillOpacity: c.capa === capaActiva ? (multi ? 0.2 : 0.08) : 0.03, dashArray: c.capa === capaActiva ? null : '4 4', interactive: false }; }
 function agregarCuadrante(capaId, nombre, layer, id) {
   const cap = capaDe(capaId);
   const n = cuadrantes.filter(c => c.capa === capaId).length + 1;
@@ -401,7 +416,7 @@ function agregarCuadrante(capaId, nombre, layer, id) {
   return c;
 }
 function moverEtiqueta(c) { c.etiqueta.setLatLng(centroDe(c.layer)); }
-function cuadVisibles() { const solo = document.getElementById('capaSolo').checked; const fd = (document.getElementById('filtroDiaCuad') || {}).value || ''; return cuadrantes.filter(c => (!solo || c.capa === capaActiva) && (!fd || (fd === '__sin' ? !c.dia : c.dia === fd))); }
+function cuadVisibles() { const solo = document.getElementById('capaSolo').checked; const fd = (document.getElementById('filtroDiaCuad') || {}).value || ''; return cuadrantes.filter(c => (!solo || c.capa === capaActiva) && (!fd || (fd === '__sin' ? !diasDe(c).length : diasDe(c).includes(fd)))); }
 function mostrarCuadrantes() {
   if (!capaCuadrantes) return;
   capaCuadrantes.clearLayers(); capaEtiquetas.clearLayers();
@@ -418,10 +433,14 @@ function listaCuadrantes() {
   mias.forEach(c => {
     const n = clientesEn(c, false).filter(f => !cap.cats || cap.cats.includes(f._cat)).length;
     const it = document.createElement('div'); it.className = 'it';
-    it.innerHTML = `<span class="sw" style="background:${colorCuad(c)}"></span><input value="${c.nombre.replace(/"/g, '&quot;')}" title="Nombre del cuadrante"><select class="dia" title="Día de la zona (pinta la zona con el color del día)"><option value="">Día…</option>${DIAS.map(d => `<option ${c.dia === d ? 'selected' : ''}>${d}</option>`).join('')}</select><span class="n" title="Clientes de la categoría de la capa">${n} cl.</span><button title="Seleccionar los clientes visibles de este cuadrante">Selec.</button><button title="Ir al cuadrante">Ver</button><button class="peligro" title="Borrar este cuadrante">✕</button>`;
+    it.innerHTML = `<span class="sw" style="background:${colorCuad(c)}"></span><input value="${c.nombre.replace(/"/g, '&quot;')}" title="Nombre del cuadrante"><span class="n" title="Clientes de la categoría de la capa">${n} cl.</span><button title="Seleccionar los clientes visibles de este cuadrante">Selec.</button><button title="Ir al cuadrante">Ver</button><button class="peligro" title="Borrar este cuadrante">✕</button><div class="dias" title="Días de la zona: tocá uno o varios (frecuencia 2 o 3 por semana)">${DIAS.map(d => `<span data-d="${d}" class="${diasDe(c).includes(d) ? 'on' : ''}" style="${diasDe(c).includes(d) ? 'background:' + COLORES_DIA[d] + ';border-color:' + COLORES_DIA[d] : ''}">${d.slice(0, 2)}</span>`).join('')}</div>`;
     const [inp] = it.getElementsByTagName('input'); const [bS, bV, bX] = it.getElementsByTagName('button');
-    const selDia = it.querySelector('select.dia');
-    selDia.onchange = () => { c.dia = selDia.value; it.querySelector('.sw').style.background = colorCuad(c); mostrarCuadrantes(); guardarCuadrantes(); aviso(c.nombre + (c.dia ? ' → ' + c.dia : ' sin día')); };
+    it.querySelectorAll('.dias span').forEach(ch => ch.onclick = () => {
+      const ds = new Set(diasDe(c)); ds.has(ch.dataset.d) ? ds.delete(ch.dataset.d) : ds.add(ch.dataset.d);
+      c.dia = DIAS.filter(d => ds.has(d)).join('/');
+      const on = ds.has(ch.dataset.d); ch.classList.toggle('on', on); ch.style.background = on ? COLORES_DIA[ch.dataset.d] : ''; ch.style.borderColor = on ? COLORES_DIA[ch.dataset.d] : '';
+      it.querySelector('.sw').style.background = colorCuad(c); mostrarCuadrantes(); guardarCuadrantes(); aviso(c.nombre + (c.dia ? ' → ' + c.dia.replace(/\//g, ', ') : ' sin día'));
+    });
     inp.onchange = () => { c.nombre = inp.value.trim() || c.nombre; c.etiqueta.setContent(c.nombre); guardarCuadrantes(); };
     bS.onclick = () => { const modo = document.querySelector('input[name=modo]:checked').value; const ids = clientesEn(c, true).map(f => f._i);
       if (modo === 'reemplazar') seleccion = new Set(ids); else if (modo === 'agregar') ids.forEach(i => seleccion.add(i)); else ids.forEach(i => seleccion.delete(i));
@@ -443,7 +462,7 @@ function buscarCuadrantes() {
   buscaAct = buscaRes.length ? 0 : -1;
   if (!cuadrantes.length) { box.innerHTML = '<div style="cursor:default;color:#6b7280">Todavía no hay cuadrantes</div>'; box.style.display = 'block'; return; }
   if (!buscaRes.length) { box.innerHTML = '<div style="cursor:default;color:#6b7280">No hay cuadrantes con ese nombre</div>'; box.style.display = 'block'; return; }
-  box.innerHTML = buscaRes.map((c, i) => `<div data-i="${i}" class="${i === 0 ? 'act' : ''}"><span class="sw" style="background:${colorCuad(c)}"></span><span>${c.nombre.replace(/</g, '&lt;')}</span><span class="cap">${c.dia ? c.dia + ' · ' : ''}${capaDe(c.capa).nombre.replace(/</g, '&lt;')}</span></div>`).join('');
+  box.innerHTML = buscaRes.map((c, i) => `<div data-i="${i}" class="${i === 0 ? 'act' : ''}"><span class="sw" style="background:${colorCuad(c)}"></span><span>${c.nombre.replace(/</g, '&lt;')}</span><span class="cap">${c.dia ? diasDe(c).map(d => d.slice(0, 2)).join(' ') + ' · ' : ''}${capaDe(c.capa).nombre.replace(/</g, '&lt;')}</span></div>`).join('');
   box.style.display = 'block';
   box.querySelectorAll('div[data-i]').forEach(d => d.onmousedown = e => { e.preventDefault(); irACuadrante(buscaRes[+d.dataset.i]); });
 }
@@ -451,7 +470,7 @@ function irACuadrante(c) {
   if (!c) return;
   const box = document.getElementById('buscaRes'); box.style.display = 'none';
   document.getElementById('buscaCuad').value = c.nombre;
-  const fdi = document.getElementById('filtroDiaCuad'); if (fdi && fdi.value && fdi.value !== (c.dia || '__sin')) fdi.value = '';
+  const fdi = document.getElementById('filtroDiaCuad'); if (fdi && fdi.value && !(fdi.value === '__sin' ? !diasDe(c).length : diasDe(c).includes(fdi.value))) fdi.value = '';
   if (c.capa !== capaActiva) cambiarCapa(c.capa); else mostrarCuadrantes();
   mapa.fitBounds(c.layer.getBounds(), { padding: [40, 40] });
   // resaltar unos segundos
@@ -936,6 +955,17 @@ function eventos() {
   document.getElementById('capaSolo').addEventListener('change', mostrarCuadrantes);
   document.getElementById('verNombresCuad').addEventListener('change', mostrarCuadrantes);
   document.getElementById('filtroDiaCuad').addEventListener('change', mostrarCuadrantes);
+  const app = document.getElementById('app');
+  let pan = {}; try { pan = JSON.parse(localStorage.getItem('disma_paneles') || '{}'); } catch (e) {}
+  const aplicarPaneles = () => {
+    app.classList.toggle('sin-izq', !!pan.izq); app.classList.toggle('sin-der', !!pan.der);
+    document.getElementById('togIzq').textContent = pan.izq ? '▶' : '◀'; document.getElementById('togDer').textContent = pan.der ? '◀' : '▶';
+    try { localStorage.setItem('disma_paneles', JSON.stringify(pan)); } catch (e) {}
+    setTimeout(() => { try { mapa && mapa.invalidateSize(); } catch (e) {} }, 60);
+  };
+  document.getElementById('togIzq').onclick = () => { pan.izq = !pan.izq; aplicarPaneles(); };
+  document.getElementById('togDer').onclick = () => { pan.der = !pan.der; aplicarPaneles(); };
+  aplicarPaneles();
   const cd = document.getElementById('coloresDia');
   cd.innerHTML = DIAS.map(d => `<label><input type="color" data-d="${d}" value="${COLORES_DIA[d]}">${d.slice(0, 3)}</label>`).join('');
   cd.querySelectorAll('input').forEach(inp => inp.oninput = () => { COLORES_DIA[inp.dataset.d] = inp.value; try { localStorage.setItem('disma_colores_dia', JSON.stringify(COLORES_DIA)); } catch (e) {} mostrarCuadrantes(); listaCuadrantes(); });
