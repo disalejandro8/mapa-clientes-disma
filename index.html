@@ -53,8 +53,19 @@
   .etq-cuad { background:rgba(255,255,255,.85); border:1px solid #9ca3af; box-shadow:none; font-weight:bold; font-size:11px; padding:1px 5px; }
   .capa-sel { display:flex; gap:6px; align-items:center; }
   .capa-sel select { flex:1; }
+  .etq-cuad { pointer-events:none; }
+  .busca-cuad { position:relative; margin:6px 0 4px; }
+  .busca-cuad input { width:100%; box-sizing:border-box; padding:5px 7px; font-size:12px; }
+  .busca-res { position:absolute; left:0; right:0; top:100%; z-index:2000; background:#fff; border:1px solid var(--borde); border-radius:4px; max-height:240px; overflow:auto; box-shadow:0 4px 12px rgba(0,0,0,.15); display:none; }
+  .busca-res div { padding:5px 7px; font-size:12px; cursor:pointer; border-bottom:1px solid #eef0f3; display:flex; gap:6px; align-items:center; }
+  .busca-res div:hover, .busca-res div.act { background:#eef4ff; }
+  .busca-res .sw { width:10px; height:10px; border-radius:2px; flex:none; }
+  .busca-res .cap { color:#6b7280; font-size:11px; margin-left:auto; white-space:nowrap; }
   .lista-cuad { margin-top:6px; max-height:190px; overflow:auto; border:1px solid var(--borde); border-radius:4px; }
   .lista-cuad .it { display:flex; gap:4px; align-items:center; padding:3px 5px; border-bottom:1px solid #eef0f3; }
+  .lista-cuad .it select.dia { font-size:11px; padding:1px 2px; max-width:82px; }
+  #coloresDia label { display:flex; align-items:center; gap:2px; font-size:11px; }
+  #coloresDia input { width:20px; height:16px; padding:0; border:none; background:none; cursor:pointer; }
   .lista-cuad .it input { flex:1; min-width:0; padding:2px 4px; font-size:12px; }
   .lista-cuad .it button { padding:2px 6px; font-size:11px; }
   .lista-cuad .it .sw { width:10px; height:10px; border-radius:2px; flex:none; }
@@ -121,6 +132,11 @@
     <div class="capa-sel"><select id="capaActiva"></select><button id="btnNuevaCapa" title="Crear otra capa">+ Capa</button></div>
     <div class="fila"><label><input type="checkbox" id="capaFiltra" checked> Al cambiar de capa, mostrar solo su categoría</label></div>
     <div class="fila"><label><input type="checkbox" id="capaSolo" checked> Ver solo los cuadrantes de esta capa</label></div>
+    <div class="fila"><label><input type="checkbox" id="verNombresCuad" checked> Mostrar los nombres de los cuadrantes en el mapa</label></div>
+    <div class="fila" style="flex-wrap:wrap;gap:4px;align-items:center">Ver zonas del día:
+      <select id="filtroDiaCuad"><option value="">Todos</option><option>Lunes</option><option>Martes</option><option>Miércoles</option><option>Jueves</option><option>Viernes</option><option>Sábado</option><option value="__sin">Sin día</option></select></div>
+    <div class="fila" style="flex-wrap:wrap;gap:6px" id="coloresDia" title="Tocá un color para cambiarlo"></div>
+    <div class="busca-cuad"><input id="buscaCuad" placeholder="🔍 Buscar cuadrante o zona (todas las capas)" autocomplete="off"><div class="busca-res" id="buscaRes"></div></div>
     <div class="mini">Cada cuadrante que dibujes queda en la capa de trabajo, con su color. Ponele nombre (ej. el vendedor o la zona).</div>
     <div class="lista-cuad" id="listaCuad"></div>
 
@@ -214,6 +230,10 @@ const COLORES_EXTRA = ['#ea580c', '#9333ea', '#0891b2', '#ca8a04', '#db2777', '#
 let cuadrantes = [];   // { id, capa, nombre, layer, etiqueta }
 let capaActiva = 'AUTOSERVICIOS';
 let sigCuad = 1;
+// colores de los dias (para pintar las zonas por dia de visita); se guardan aparte, no tocan lo armado
+let COLORES_DIA = { 'Lunes': '#dc2626', 'Martes': '#2563eb', 'Miércoles': '#16a34a', 'Jueves': '#f59e0b', 'Viernes': '#9333ea', 'Sábado': '#92400e' };
+try { Object.assign(COLORES_DIA, JSON.parse(localStorage.getItem('disma_colores_dia') || '{}')); } catch (e) {}
+const colorCuad = c => (c.dia && COLORES_DIA[c.dia]) || capaDe(c.capa).color;
 const fmt = n => '$ ' + Math.round(n).toLocaleString('es-AR');
 const fmtM = n => '$ ' + (n / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' M';
 
@@ -264,7 +284,7 @@ function leerArchivo(file) {
           const aoa = XLSX.utils.sheet_to_json(wb.Sheets['Cuadrantes'], { header: 1, defval: '' });
           const cfgFila = aoa.find(r => r[0] === '_config'); const cfg = cfgFila ? JSON.parse(cfgFila[1]) : {};
           const capasNom = Object.fromEntries((cfg.capas || CAPAS).map(c => [c.nombre, c.id]));
-          const qs = aoa.slice(1).filter(r => r[0] && r[0] !== '_config' && r[4]).map((r, i) => ({ id: 'q' + (i + 1), capa: capasNom[r[0]] || CAPAS[0].id, nombre: String(r[1]), pts: JSON.parse(r[4]) }));
+          const qs = aoa.slice(1).filter(r => r[0] && r[0] !== '_config' && r[4]).map((r, i) => ({ id: 'q' + (i + 1), capa: capasNom[r[0]] || CAPAS[0].id, nombre: String(r[1]), pts: JSON.parse(r[4]), dia: String(r[5] || '') }));
           const n = restaurarCuadrantes({ capas: cfg.capas, activa: cfg.activa, cuadrantes: qs }); guardarCuadrantes();
           if (n) aviso(`Se recuperaron ${n} cuadrantes del archivo`, 6000);
         }
@@ -314,7 +334,8 @@ function iniciar(cab, datos) {
     f._total = num(f.total_comprado);
     f._cat = (f.categoria || 'RESTO').toUpperCase();
     f._k = clave(f);
-    const g = guardado[f._k];
+    f._k_ant = f.clave_anterior || '';
+    const g = guardado[f._k] || (f._k_ant ? guardado[f._k_ant] : null);
     if (!f.vendedor_asignado && !f.dia_visita && g) { f.equipo = g.e || ''; f.vendedor_asignado = g.v || ''; f.dia_visita = g.d || ''; recuperados++; }
     f.equipo = f.equipo || ''; f.vendedor_asignado = f.vendedor_asignado || ''; f.dia_visita = f.dia_visita || '';
     f.ubicacion_corregida = f.ubicacion_corregida || '';
@@ -369,7 +390,7 @@ function salirEdicion() {
 const capaDe = id => CAPAS.find(c => c.id === id) || CAPAS[0];
 const anilloDe = layer => layer.getLatLngs()[0].map(p => [p.lat, p.lng]);
 const centroDe = layer => layer.getBounds().getCenter();
-function estiloCuad(c) { const col = capaDe(c.capa).color; return { color: col, weight: c.capa === capaActiva ? 3 : 2, fillColor: col, fillOpacity: c.capa === capaActiva ? 0.08 : 0.03, dashArray: c.capa === capaActiva ? null : '4 4', interactive: false }; }
+function estiloCuad(c) { const col = colorCuad(c); return { color: col, weight: c.capa === capaActiva ? 3 : 2, fillColor: col, fillOpacity: c.capa === capaActiva ? 0.08 : 0.03, dashArray: c.capa === capaActiva ? null : '4 4', interactive: false }; }
 function agregarCuadrante(capaId, nombre, layer, id) {
   const cap = capaDe(capaId);
   const n = cuadrantes.filter(c => c.capa === capaId).length + 1;
@@ -380,12 +401,13 @@ function agregarCuadrante(capaId, nombre, layer, id) {
   return c;
 }
 function moverEtiqueta(c) { c.etiqueta.setLatLng(centroDe(c.layer)); }
-function cuadVisibles() { const solo = document.getElementById('capaSolo').checked; return cuadrantes.filter(c => !solo || c.capa === capaActiva); }
+function cuadVisibles() { const solo = document.getElementById('capaSolo').checked; const fd = (document.getElementById('filtroDiaCuad') || {}).value || ''; return cuadrantes.filter(c => (!solo || c.capa === capaActiva) && (!fd || (fd === '__sin' ? !c.dia : c.dia === fd))); }
 function mostrarCuadrantes() {
   if (!capaCuadrantes) return;
   capaCuadrantes.clearLayers(); capaEtiquetas.clearLayers();
-  cuadVisibles().forEach(c => { c.layer.setStyle(estiloCuad(c)); capaCuadrantes.addLayer(c.layer); c.etiqueta.setContent(c.nombre).setLatLng(centroDe(c.layer)); capaEtiquetas.addLayer(c.etiqueta); });
+  cuadVisibles().forEach(c => { c.layer.setStyle(estiloCuad(c)); capaCuadrantes.addLayer(c.layer); c.etiqueta.setContent(c.nombre).setLatLng(centroDe(c.layer)); if (verNombresCuad()) capaEtiquetas.addLayer(c.etiqueta); });
 }
+function verNombresCuad() { const el = document.getElementById('verNombresCuad'); return !el || el.checked; }
 function clientesEn(c, soloVisibles) { const an = anilloDe(c.layer); return filas.filter(f => f._ok && (!soloVisibles || f._vis) && puntoEnPoligono(f._lat, f._lng, an)); }
 function listaCuadrantes() {
   const cont = document.getElementById('listaCuad'); if (!cont) return;
@@ -396,8 +418,10 @@ function listaCuadrantes() {
   mias.forEach(c => {
     const n = clientesEn(c, false).filter(f => !cap.cats || cap.cats.includes(f._cat)).length;
     const it = document.createElement('div'); it.className = 'it';
-    it.innerHTML = `<span class="sw" style="background:${cap.color}"></span><input value="${c.nombre.replace(/"/g, '&quot;')}" title="Nombre del cuadrante"><span class="n" title="Clientes de la categoría de la capa">${n} cl.</span><button title="Seleccionar los clientes visibles de este cuadrante">Selec.</button><button title="Ir al cuadrante">Ver</button><button class="peligro" title="Borrar este cuadrante">✕</button>`;
+    it.innerHTML = `<span class="sw" style="background:${colorCuad(c)}"></span><input value="${c.nombre.replace(/"/g, '&quot;')}" title="Nombre del cuadrante"><select class="dia" title="Día de la zona (pinta la zona con el color del día)"><option value="">Día…</option>${DIAS.map(d => `<option ${c.dia === d ? 'selected' : ''}>${d}</option>`).join('')}</select><span class="n" title="Clientes de la categoría de la capa">${n} cl.</span><button title="Seleccionar los clientes visibles de este cuadrante">Selec.</button><button title="Ir al cuadrante">Ver</button><button class="peligro" title="Borrar este cuadrante">✕</button>`;
     const [inp] = it.getElementsByTagName('input'); const [bS, bV, bX] = it.getElementsByTagName('button');
+    const selDia = it.querySelector('select.dia');
+    selDia.onchange = () => { c.dia = selDia.value; it.querySelector('.sw').style.background = colorCuad(c); mostrarCuadrantes(); guardarCuadrantes(); aviso(c.nombre + (c.dia ? ' → ' + c.dia : ' sin día')); };
     inp.onchange = () => { c.nombre = inp.value.trim() || c.nombre; c.etiqueta.setContent(c.nombre); guardarCuadrantes(); };
     bS.onclick = () => { const modo = document.querySelector('input[name=modo]:checked').value; const ids = clientesEn(c, true).map(f => f._i);
       if (modo === 'reemplazar') seleccion = new Set(ids); else if (modo === 'agregar') ids.forEach(i => seleccion.add(i)); else ids.forEach(i => seleccion.delete(i));
@@ -406,6 +430,38 @@ function listaCuadrantes() {
     bX.onclick = () => { salirEdicion(); cuadrantes = cuadrantes.filter(x => x !== c); mostrarCuadrantes(); guardarCuadrantes(); listaCuadrantes(); aviso('Se borró ' + c.nombre); };
     cont.appendChild(it);
   });
+}
+/* ---------- buscador de cuadrantes / zonas ---------- */
+const sinAcento = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+let buscaRes = [], buscaAct = -1;
+function buscarCuadrantes() {
+  const q = sinAcento(document.getElementById('buscaCuad').value).trim();
+  const box = document.getElementById('buscaRes');
+  const partes = q.split(/\s+/).filter(Boolean);
+  buscaRes = cuadrantes.filter(c => { const t = sinAcento(c.nombre + ' ' + capaDe(c.capa).nombre + ' ' + (c.dia || '')); return partes.every(p => t.includes(p)); })
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true })).slice(0, 40);
+  buscaAct = buscaRes.length ? 0 : -1;
+  if (!cuadrantes.length) { box.innerHTML = '<div style="cursor:default;color:#6b7280">Todavía no hay cuadrantes</div>'; box.style.display = 'block'; return; }
+  if (!buscaRes.length) { box.innerHTML = '<div style="cursor:default;color:#6b7280">No hay cuadrantes con ese nombre</div>'; box.style.display = 'block'; return; }
+  box.innerHTML = buscaRes.map((c, i) => `<div data-i="${i}" class="${i === 0 ? 'act' : ''}"><span class="sw" style="background:${colorCuad(c)}"></span><span>${c.nombre.replace(/</g, '&lt;')}</span><span class="cap">${c.dia ? c.dia + ' · ' : ''}${capaDe(c.capa).nombre.replace(/</g, '&lt;')}</span></div>`).join('');
+  box.style.display = 'block';
+  box.querySelectorAll('div[data-i]').forEach(d => d.onmousedown = e => { e.preventDefault(); irACuadrante(buscaRes[+d.dataset.i]); });
+}
+function irACuadrante(c) {
+  if (!c) return;
+  const box = document.getElementById('buscaRes'); box.style.display = 'none';
+  document.getElementById('buscaCuad').value = c.nombre;
+  const fdi = document.getElementById('filtroDiaCuad'); if (fdi && fdi.value && fdi.value !== (c.dia || '__sin')) fdi.value = '';
+  if (c.capa !== capaActiva) cambiarCapa(c.capa); else mostrarCuadrantes();
+  mapa.fitBounds(c.layer.getBounds(), { padding: [40, 40] });
+  // resaltar unos segundos
+  c.layer.setStyle({ color: '#facc15', weight: 6, fillColor: '#facc15', fillOpacity: 0.18, dashArray: null });
+  setTimeout(() => { try { c.layer.setStyle(estiloCuad(c)); } catch (e) {} }, 2500);
+  // marcarlo en la lista de la capa
+  const idx = cuadrantes.filter(x => x.capa === capaActiva).indexOf(c);
+  const it = document.querySelectorAll('#listaCuad .it')[idx];
+  if (it) { it.scrollIntoView({ block: 'nearest' }); it.style.background = '#fef9c3'; setTimeout(() => it.style.background = '', 2500); }
+  aviso('Zona: ' + c.nombre + ' (' + capaDe(c.capa).nombre + ')');
 }
 function opcionesCapas() {
   document.getElementById('capaActiva').innerHTML = CAPAS.map(c => `<option value="${c.id}" ${c.id === capaActiva ? 'selected' : ''}>${c.nombre}</option>`).join('');
@@ -430,7 +486,7 @@ function nuevaCapa() {
   cambiarCapa(id);
 }
 function serializarCuadrantes() {
-  return { capas: CAPAS, activa: capaActiva, cuadrantes: cuadrantes.map(c => ({ id: c.id, capa: c.capa, nombre: c.nombre, pts: anilloDe(c.layer).map(p => [+p[0].toFixed(6), +p[1].toFixed(6)]) })) };
+  return { capas: CAPAS, activa: capaActiva, cuadrantes: cuadrantes.map(c => ({ id: c.id, capa: c.capa, nombre: c.nombre, dia: c.dia || '', pts: anilloDe(c.layer).map(p => [+p[0].toFixed(6), +p[1].toFixed(6)]) })) };
 }
 function guardarCuadrantes() { try { localStorage.setItem(CLAVE_LS + '_cuad', JSON.stringify(serializarCuadrantes())); } catch (e) {} }
 function restaurarCuadrantes(datos) {
@@ -441,7 +497,7 @@ function restaurarCuadrantes(datos) {
     if (c.id === 'RESTO') c.cats = ['RESTO'];
   });
   cuadrantes = [];
-  datos.cuadrantes.forEach(q => { if (q.pts && q.pts.length > 2) agregarCuadrante(q.capa, q.nombre, L.polygon(q.pts, { interactive: false }), q.id); });
+  datos.cuadrantes.forEach(q => { if (q.pts && q.pts.length > 2) { const c = agregarCuadrante(q.capa, q.nombre, L.polygon(q.pts, { interactive: false }), q.id); c.dia = q.dia || ''; } });
   sigCuad = cuadrantes.length + 1;
   capaActiva = CAPAS.some(c => c.id === datos.activa) ? datos.activa : CAPAS[0].id;
   opcionesCapas(); mostrarCuadrantes(); listaCuadrantes();
@@ -642,6 +698,7 @@ function colorDe(f) {
   if (por === 'clase_autoservicio') return ({A:'#15803d', B:'#eab308', C:'#dc2626'})[f.clase_autoservicio] || '#d1d5db';
   const v = por === 'vendedor_disma' ? f._vd : por === 'dia_visita' ? (f.dia_visita || '').split('/')[0] : f[por];
   if (!v) return '#d1d5db';
+  if (por === 'dia_visita' && COLORES_DIA[v]) return COLORES_DIA[v];  // mismos colores que las zonas
   return PALETA[valoresColor.indexOf(v) % PALETA.length];
 }
 let valoresColor = [];
@@ -670,7 +727,7 @@ function leyenda() {
     el.querySelectorAll('input[type=color]').forEach(i => i.addEventListener('change', e => cambiarColorVend(e.target.dataset.k, e.target.value)));
     return;
   }
-  else { items = valoresColor.slice(0, 40).map((v, i) => [PALETA[i % PALETA.length], v]); items.push(['#d1d5db', 'Sin dato']); }
+  else { items = valoresColor.slice(0, 40).map((v, i) => [(por === 'dia_visita' && COLORES_DIA[v]) || PALETA[i % PALETA.length], v]); items.push(['#d1d5db', 'Sin dato']); }
   el.innerHTML = items.map(([c, t]) => `<div class="fila"><span class="punto" style="background:${c}"></span>${t}</div>`).join('') + (marcarNuevos && por !== 'accion' ? '<div class="fila" style="margin-top:4px"><span class="punto" style="background:#fff;border:3px solid #000;width:10px;height:10px"></span>Anillo negro = cliente nuevo (entra)</div><div class="fila"><span class="punto" style="background:#fff;border:3px solid #7c3aed;width:10px;height:10px"></span>Anillo violeta = recuperar (cuenta Disma sin compras)</div><div class="fila"><span class="punto" style="background:#9ca3af;border:1px solid #fff"></span>Borde fino = cliente de Disma (queda)</div>' : '') + (por !== 'categoria' && valoresColor.length > 20 ? '<div class="mini">Con más de 20 valores los colores se repiten.</div>' : '');
 }
 
@@ -756,7 +813,9 @@ function deshacer() {
   aviso('Se deshizo la última asignación');
 }
 function guardar() {
-  const g = {};
+  // se mezcla con lo guardado: los clientes que no están en el archivo cargado conservan su asignación
+  let g = {}; try { g = JSON.parse(localStorage.getItem(CLAVE_LS) || '{}') || {}; } catch (e) { g = {}; }
+  filas.forEach(f => { delete g[f._k]; if (f._k_ant) delete g[f._k_ant]; });
   filas.forEach(f => { if (f.vendedor_asignado || f.dia_visita || f.equipo) g[f._k] = { e: f.equipo, v: f.vendedor_asignado, d: f.dia_visita }; });
   try { localStorage.setItem(CLAVE_LS, JSON.stringify(g)); } catch (e) {}
 }
@@ -824,10 +883,10 @@ function bajarXLSX() {
     Object.entries(r).sort().map(([k, x]) => [...k.split('||'), x[0], Math.round(x[1] / 3)]));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(res), 'Resumen');
   const sc = serializarCuadrantes();
-  const hc = [['capa', 'cuadrante', 'clientes_de_la_capa', 'compra_mensual', 'vertices (no modificar)']].concat(sc.cuadrantes.map(q => {
+  const hc = [['capa', 'cuadrante', 'clientes_de_la_capa', 'compra_mensual', 'vertices (no modificar)', 'dia']].concat(sc.cuadrantes.map(q => {
     const c = cuadrantes.find(x => x.id === q.id), cap = capaDe(q.capa);
     const cl = clientesEn(c, false).filter(f => !cap.cats || cap.cats.includes(f._cat));
-    return [cap.nombre, q.nombre, cl.length, Math.round(cl.reduce((a, f) => a + f._total, 0) / 3), JSON.stringify(q.pts)];
+    return [cap.nombre, q.nombre, cl.length, Math.round(cl.reduce((a, f) => a + f._total, 0) / 3), JSON.stringify(q.pts), q.dia || ''];
   }));
   hc.push([]); hc.push(['_config', JSON.stringify({ capas: sc.capas, activa: sc.activa })]);
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(hc), 'Cuadrantes');
@@ -875,6 +934,23 @@ function eventos() {
   };
   document.getElementById('capaActiva').addEventListener('change', e => cambiarCapa(e.target.value));
   document.getElementById('capaSolo').addEventListener('change', mostrarCuadrantes);
+  document.getElementById('verNombresCuad').addEventListener('change', mostrarCuadrantes);
+  document.getElementById('filtroDiaCuad').addEventListener('change', mostrarCuadrantes);
+  const cd = document.getElementById('coloresDia');
+  cd.innerHTML = DIAS.map(d => `<label><input type="color" data-d="${d}" value="${COLORES_DIA[d]}">${d.slice(0, 3)}</label>`).join('');
+  cd.querySelectorAll('input').forEach(inp => inp.oninput = () => { COLORES_DIA[inp.dataset.d] = inp.value; try { localStorage.setItem('disma_colores_dia', JSON.stringify(COLORES_DIA)); } catch (e) {} mostrarCuadrantes(); listaCuadrantes(); });
+  const bq = document.getElementById('buscaCuad');
+  bq.addEventListener('input', buscarCuadrantes);
+  bq.addEventListener('focus', buscarCuadrantes);
+  bq.addEventListener('blur', () => setTimeout(() => document.getElementById('buscaRes').style.display = 'none', 150));
+  bq.addEventListener('keydown', e => {
+    const items = document.querySelectorAll('#buscaRes div[data-i]');
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!items.length) return;
+      buscaAct = (buscaAct + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items.forEach((d, i) => d.classList.toggle('act', i === buscaAct)); items[buscaAct].scrollIntoView({ block: 'nearest' }); }
+    else if (e.key === 'Enter') { e.preventDefault(); irACuadrante(buscaRes[buscaAct]); bq.blur(); }
+    else if (e.key === 'Escape') { document.getElementById('buscaRes').style.display = 'none'; bq.blur(); }
+  });
   document.getElementById('btnNuevaCapa').onclick = nuevaCapa;
   document.getElementById('btnAsignar').onclick = () => asignar(false);
   document.getElementById('btnQuitarAsig').onclick = () => asignar(true);
