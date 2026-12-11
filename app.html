@@ -75,6 +75,17 @@
   .lista-cuad .it .dias { flex-basis:100%; display:flex; gap:3px; padding-left:14px; }
   .lista-cuad .it .dias span { font-size:10px; line-height:16px; padding:0 5px; border:1px solid #d1d5db; border-radius:8px; cursor:pointer; color:#6b7280; background:#fff; user-select:none; }
   .lista-cuad .it .dias span.on { color:#fff; font-weight:bold; }
+  .msel { position:relative; flex:1; min-width:0; }
+  .msel-caja { display:flex; flex-wrap:wrap; gap:3px; align-items:center; border:1px solid var(--borde); border-radius:4px; padding:3px 4px; background:#fff; cursor:text; min-height:24px; }
+  .msel-caja input { flex:1; min-width:90px; border:none; outline:none; font-size:12px; padding:2px; }
+  .msel-chip { font-size:11px; color:#fff; border-radius:9px; padding:0 4px 0 7px; line-height:18px; white-space:nowrap; }
+  .msel-chip b { cursor:pointer; margin-left:4px; }
+  .msel-panel { display:none; position:absolute; left:0; right:0; top:100%; z-index:2000; background:#fff; border:1px solid var(--borde); border-radius:4px; box-shadow:0 4px 12px rgba(0,0,0,.15); max-height:260px; overflow:auto; }
+  .msel-panel.abierto { display:block; }
+  .msel-acc { font-size:11px; padding:4px 7px; border-bottom:1px solid #eef0f3; position:sticky; top:0; background:#fff; }
+  .msel-op { display:flex; align-items:center; gap:6px; padding:3px 7px; font-size:12px; cursor:pointer; }
+  .msel-op:hover { background:#eef4ff; }
+  .msel-op .sw { width:10px; height:10px; border-radius:50%; flex:none; }
   .fdias span { font-size:11px; line-height:18px; padding:0 6px; border:1px solid #d1d5db; border-radius:9px; cursor:pointer; color:#6b7280; background:#fff; user-select:none; margin-right:2px; }
   .fdias span.on { color:#fff; font-weight:bold; }
   .lista-cuad .it .vendz { flex-basis:100%; padding-left:14px; display:flex; }
@@ -161,7 +172,15 @@
     <div class="fila" style="flex-wrap:wrap;gap:4px;align-items:center">Ver solo el día:
       <span id="filtroDias" class="fdias" title="Tocá uno o varios días: se ven solo esas zonas y sus clientes. Sin ninguno marcado se ve todo."></span></div>
     <div class="fila" style="flex-wrap:wrap;gap:4px;align-items:center">Ver vendedores:
-      <span id="filtroVend" class="fdias" title="Tocá uno o varios vendedores: se ven solo sus zonas y sus clientes. Sin ninguno marcado se ve todo." style="max-height:90px;overflow:auto;display:inline-block"></span></div>
+      <div class="msel" id="msVend">
+        <div class="msel-caja" id="msVendCaja" title="Elegí uno o varios vendedores: se ven solo sus zonas y sus clientes. Sin ninguno elegido se ve todo.">
+          <span id="msVendChips"></span><input id="msVendBusca" placeholder="Todos · escribí para buscar…" autocomplete="off">
+        </div>
+        <div class="msel-panel" id="msVendPanel">
+          <div class="msel-acc"><a href="#" id="msVendTodos">Ver todos</a> · <a href="#" id="msVendCerrar">Cerrar</a></div>
+          <div id="filtroVend"></div>
+        </div>
+      </div></div>
     <div class="botones"><button id="btnDeshacer" disabled title="Deshace el último cambio de vendedor o día en los clientes">Deshacer último cambio</button><button id="btnDiasZonaClientes" title="A los clientes de cada zona les pone el día y el vendedor de la zona (se puede deshacer)">Pasar día y vendedor de las zonas a sus clientes</button></div>
     <div class="fila" style="flex-wrap:wrap;gap:6px" id="coloresDia" title="Tocá un color para cambiarlo"></div>
     <div class="busca-cuad"><input id="buscaCuad" placeholder="🔍 Buscar cuadrante o zona (todas las capas)" autocomplete="off"><div class="busca-res" id="buscaRes"></div></div>
@@ -363,14 +382,25 @@ function pintarFiltroVend() {
   const nombres = {};
   cuadrantes.forEach(c => { if (c.vend) nombres[normVend(c.vend)] = c.vend; });
   filas.forEach(f => { const v = vendDe(f); if (v) nombres[normVend(v)] = nombres[normVend(v)] || v; });
-  const lista = Object.entries(nombres).sort((a, b) => a[1].replace(/^[\s\d.-]+/, '').localeCompare(b[1].replace(/^[\s\d.-]+/, ''), 'es'));
-  el.innerHTML = lista.map(([k, v]) => { const on = filtroVend.has(k), col = colorVend(v);
-    return `<span data-k="${k}" class="${on ? 'on' : ''}" style="${on ? 'background:' + col + ';border-color:' + col : 'border-color:' + col}">${v.replace(/^[\s\d.-]+/, '').replace(/</g, '&lt;')}</span>`; }).join('')
-    + `<span data-k="__sin" class="${filtroVend.has('__sin') ? 'on' : ''}" style="${filtroVend.has('__sin') ? 'background:#6b7280;border-color:#6b7280' : ''}">Sin vendedor</span>`;
-  el.querySelectorAll('span').forEach(sp => sp.onclick = () => {
-    filtroVend.has(sp.dataset.k) ? filtroVend.delete(sp.dataset.k) : filtroVend.add(sp.dataset.k);
-    pintarFiltroVend(); mostrarCuadrantes(); if (filas.length) aplicarFiltros();
+  const corto = v => v.replace(/^[\s\d.-]+/, '');
+  const lista = Object.entries(nombres).sort((a, b) => corto(a[1]).localeCompare(corto(b[1]), 'es'));
+  lista.push(['__sin', 'Sin vendedor']);
+  const q = sinAcento(document.getElementById('msVendBusca').value).trim();
+  const vis = lista.filter(([k, v]) => !q || sinAcento(v).includes(q));
+  el.innerHTML = vis.map(([k, v]) => `<label class="msel-op"><input type="checkbox" data-k="${k}" ${filtroVend.has(k) ? 'checked' : ''}><span class="sw" style="background:${k === '__sin' ? '#9ca3af' : colorVend(v)}"></span>${(k === '__sin' ? v : v).replace(/</g, '&lt;')}</label>`).join('')
+    || '<div class="mini" style="padding:6px">No hay vendedores con ese nombre</div>';
+  el.querySelectorAll('input[type=checkbox]').forEach(cb => cb.onchange = () => {
+    cb.checked ? filtroVend.add(cb.dataset.k) : filtroVend.delete(cb.dataset.k);
+    chipsVend(lista); mostrarCuadrantes(); if (filas.length) aplicarFiltros();
   });
+  chipsVend(lista);
+}
+function chipsVend(lista) {
+  const cont = document.getElementById('msVendChips'); if (!cont) return;
+  const nom = Object.fromEntries(lista);
+  cont.innerHTML = [...filtroVend].map(k => `<span class="msel-chip" style="background:${k === '__sin' ? '#6b7280' : colorVend(nom[k] || k)}">${String(nom[k] || k).replace(/^[\s\d.-]+/, '').replace(/</g, '&lt;')}<b data-k="${k}" title="Quitar">×</b></span>`).join('');
+  cont.querySelectorAll('b').forEach(x => x.onclick = e => { e.stopPropagation(); filtroVend.delete(x.dataset.k); pintarFiltroVend(); mostrarCuadrantes(); if (filas.length) aplicarFiltros(); });
+  document.getElementById('msVendBusca').placeholder = filtroVend.size ? 'Agregar otro…' : 'Todos · escribí para buscar…';
 }
 // completa el vendedor y los dias de la zona con lo que ya tienen asignado sus clientes (no toca a los clientes)
 function inferirZona(c) {
@@ -1207,6 +1237,16 @@ function eventos() {
   pintarCapasVer();
   document.getElementById('verNombresCuad').addEventListener('change', mostrarCuadrantes);
   pintarFiltroDias(); pintarFiltroVend();
+  const msB = document.getElementById('msVendBusca'), msP = document.getElementById('msVendPanel');
+  const abrirMs = () => { msP.classList.add('abierto'); };
+  document.getElementById('msVendCaja').onclick = () => { msB.focus(); abrirMs(); };
+  msB.addEventListener('focus', abrirMs);
+  msB.addEventListener('input', () => { abrirMs(); pintarFiltroVend(); });
+  msB.addEventListener('keydown', e => { if (e.key === 'Escape') { msP.classList.remove('abierto'); msB.blur(); }
+    if (e.key === 'Enter') { e.preventDefault(); const cb = document.querySelector('#filtroVend input[type=checkbox]'); if (cb) { cb.checked = !cb.checked; cb.onchange(); msB.value = ''; pintarFiltroVend(); } } });
+  document.getElementById('msVendTodos').onclick = e => { e.preventDefault(); filtroVend.clear(); msB.value = ''; pintarFiltroVend(); mostrarCuadrantes(); if (filas.length) aplicarFiltros(); };
+  document.getElementById('msVendCerrar').onclick = e => { e.preventDefault(); msP.classList.remove('abierto'); msB.value = ''; pintarFiltroVend(); };
+  document.addEventListener('mousedown', e => { if (!document.getElementById('msVend').contains(e.target)) { msP.classList.remove('abierto'); if (msB.value) { msB.value = ''; pintarFiltroVend(); } } });
   document.getElementById('buscaVendRes').addEventListener('input', resumen);
   document.getElementById('btnDiasZonaClientes').onclick = () => {
     if (!filas.length) return;
